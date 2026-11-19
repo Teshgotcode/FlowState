@@ -187,6 +187,17 @@ pub fn set_record_system_audio(app: AppHandle, enabled: bool) {
     write_settings(&app, settings);
 }
 
+/// The meeting prompt was closed without recording: stay quiet about this
+/// meeting (the `key` the `meeting-detected` event carried) for half an
+/// hour. A later, different meeting is still offered.
+#[tauri::command]
+#[specta::specta]
+pub fn dismiss_meeting_prompt(app: AppHandle, key: String) {
+    if let Some(dismissals) = app.try_state::<crate::meeting_detect::Dismissals>() {
+        dismissals.dismiss(&key, std::time::Instant::now());
+    }
+}
+
 /// The people the meeting app's window names, offered to the transcript
 /// window as suggestions. Read once, on demand: an app that isn't running,
 /// a refused permission and a window without names all give an empty list,

@@ -9,6 +9,8 @@
 //! The probe is thin and unsafe; the decision to prompt is a pure function so
 //! it can be tested without audio hardware.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// How often the probe runs. Coarse on purpose: a meeting does not start in
@@ -20,58 +22,136 @@ const CONFIRM_AFTER: Duration = Duration::from_secs(12);
 /// After a prompt is dismissed, stay quiet for this long.
 const QUIET_AFTER_DISMISS: Duration = Duration::from_secs(30 * 60);
 
-/// What the watcher knows at one tick.
-#[derive(Clone, Copy, Debug, Default)]
+/// The key of a spell seen without app identity: the input device is busy,
+/// by whom is unknown.
+pub const BUSY_KEY: &str = "busy";
+
+/// What the watcher remembers between ticks: the current spell (one key per
+/// meeting source, see [`BUSY_KEY`]) and whether it was already offered.
+#[derive(Clone, Debug, Default)]
 pub struct Watch {
-    /// The input device was busy at this tick.
-    pub busy: bool,
-    /// FlowState itself is capturing (meeting or dictation).
-    pub own_capture: bool,
-    /// The first tick the device looked busy, if it still does.
-    pub busy_since: Option<Instant>,
-    /// When the last prompt was dismissed, if ever.
-    pub quiet_since: Option<Instant>,
-    /// A prompt is on screen right now.
+    /// The key of the spell under way, if one is.
+    pub spell: Option<String>,
+    /// The first tick of that spell.
+    pub since: Option<Instant>,
+    /// The spell was offered (or recorded) already: never ask twice for it.
     pub prompted: bool,
 }
 
+/// FlowState's own use of the microphone at one tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Own {
+    /// A meeting is recording: whatever is on the mic is being captured.
+    pub meeting: bool,
+    /// A dictation take is recording.
+    pub dictating: bool,
+}
+
 /// The outcome of one tick.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     /// Nothing to do.
     Idle,
-    /// Start tracking the busy spell from now.
-    Arm(Instant),
-    /// Stay silent and keep the current arming time.
+    /// A new spell begins now under this key.
+    Arm(String, Instant),
+    /// Stay silent and keep the current spell.
     Hold,
-    /// Show the prompt, arming nothing new.
+    /// Show the prompt for the current spell.
     Prompt,
-    /// The device went quiet: forget the spell.
+    /// Our own meeting covers this spell: count it as offered, so stopping
+    /// the recording mid-call does not bring the prompt back for that call.
+    Covered(String, Instant),
+    /// The spell ended: forget it.
     Clear,
 }
 
-/// Decide what one tick means. `busy` is the probe's answer this tick.
-pub fn step(watch: &Watch, busy: bool, now: Instant) -> Step {
-    if !busy || watch.own_capture {
-        return if watch.busy_since.is_some() {
+/// Decide what one tick means. `spell` is this tick's meeting source key
+/// (`None` when nothing that looks like a meeting holds the mic) and
+/// `dismissed` says whether that key was dismissed recently.
+pub fn step(watch: &Watch, spell: Option<&str>, own: Own, dismissed: bool, now: Instant) -> Step {
+    let Some(key) = spell else {
+        return if watch.spell.is_some() {
             Step::Clear
         } else {
             Step::Idle
         };
+    };
+    let same_spell = watch.spell.as_deref() == Some(key);
+    if own.meeting {
+        return if same_spell && watch.prompted {
+            Step::Hold
+        } else {
+            Step::Covered(key.to_string(), now)
+        };
     }
-    if watch.prompted {
+    if !same_spell {
+        // A dictation never starts a spell: without app identity the busy
+        // device may be our own take.
+        return if own.dictating {
+            Step::Idle
+        } else {
+            Step::Arm(key.to_string(), now)
+        };
+    }
+    if watch.prompted || dismissed || own.dictating {
         return Step::Hold;
     }
-    if let Some(quiet) = watch.quiet_since {
-        if now.duration_since(quiet) < QUIET_AFTER_DISMISS {
-            return Step::Hold;
-        }
-    }
-    match watch.busy_since {
-        None => Step::Arm(now),
+    match watch.since {
         Some(since) if now.duration_since(since) >= CONFIRM_AFTER => Step::Prompt,
-        Some(_) => Step::Hold,
+        _ => Step::Hold,
     }
+}
+
+/// Apply a [`Step`] to the watcher's memory.
+pub fn apply(watch: &mut Watch, step: &Step) {
+    match step {
+        Step::Idle | Step::Hold => {}
+        Step::Arm(key, at) => {
+            *watch = Watch {
+                spell: Some(key.clone()),
+                since: Some(*at),
+                prompted: false,
+            }
+        }
+        Step::Covered(key, at) => {
+            if watch.spell.as_deref() != Some(key.as_str()) {
+                watch.spell = Some(key.clone());
+                watch.since = Some(*at);
+            }
+            watch.prompted = true;
+        }
+        Step::Prompt => watch.prompted = true,
+        Step::Clear => *watch = Watch::default(),
+    }
+}
+
+/// Prompts the user closed, by spell key, shared between the dismiss
+/// command and the watcher thread.
+#[derive(Default)]
+pub struct Dismissals(Mutex<HashMap<String, Instant>>);
+
+impl Dismissals {
+    /// The prompt for `key` was closed at `now`: stay quiet about it for
+    /// [`QUIET_AFTER_DISMISS`].
+    pub fn dismiss(&self, key: &str, now: Instant) {
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        map.retain(|_, at| now.duration_since(*at) < QUIET_AFTER_DISMISS);
+        map.insert(key.to_string(), now);
+    }
+
+    /// Whether `key` was dismissed within the quiet period.
+    pub fn recent(&self, key: &str, now: Instant) -> bool {
+        let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        map.get(key)
+            .is_some_and(|at| now.duration_since(*at) < QUIET_AFTER_DISMISS)
+    }
+}
+
+/// The `meeting-detected` event's payload: which spell is offered (the key
+/// the dismissal sends back).
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Detected {
+    pub key: String,
 }
 
 /// Whether the default input device is in use by any process right now.
@@ -139,46 +219,47 @@ pub fn input_device_is_busy() -> bool {
     false
 }
 
-/// True while FlowState is recording a meeting or a dictation of its own.
-pub fn own_capture_active(app: &tauri::AppHandle) -> bool {
+/// FlowState's own use of the microphone right now. The meeting manager is
+/// managed as `Arc<MeetingManager>` (its constructor returns one); asking
+/// for the bare type always answered "not recording".
+pub fn own_capture(app: &tauri::AppHandle) -> Own {
+    use crate::managers::meeting::MeetingManager;
     use std::sync::Arc;
     use tauri::Manager;
-    let dictating = app
-        .try_state::<Arc<crate::managers::audio::AudioRecordingManager>>()
-        .map(|manager| manager.is_recording())
-        .unwrap_or(false);
     let meeting = app
-        .try_state::<crate::managers::meeting::MeetingManager>()
-        .map(|manager| manager.is_recording())
-        .unwrap_or(false);
-    dictating || meeting
+        .try_state::<Arc<MeetingManager>>()
+        .is_some_and(|manager| manager.is_recording());
+    // The recorder is busy for a meeting too; only the rest is a dictation.
+    let dictating = !meeting
+        && app
+            .try_state::<Arc<crate::managers::audio::AudioRecordingManager>>()
+            .is_some_and(|manager| manager.is_recording());
+    Own { meeting, dictating }
 }
 
-/// Poll the probe forever, call `on_prompt` once per confirmed spell, and ask
-/// `own_capture` each tick whether we are the ones using the microphone.
-pub fn watch_forever<C, F>(app: tauri::AppHandle, mut own_capture: C, mut on_prompt: F)
+/// Poll the probe forever and call `on_prompt` once per confirmed spell.
+/// A spell ends when the device goes quiet, so the next meeting is offered
+/// again; a dismissed one stays quiet for [`QUIET_AFTER_DISMISS`].
+pub fn watch_forever<F>(app: tauri::AppHandle, mut on_prompt: F)
 where
-    C: FnMut(&tauri::AppHandle) -> bool,
-    F: FnMut(),
+    F: FnMut(Detected),
 {
+    use tauri::Manager;
     let mut watch = Watch::default();
     loop {
         let now = Instant::now();
-        let busy = input_device_is_busy();
-        watch.own_capture = own_capture(&app);
-        match step(&watch, busy, now) {
-            Step::Idle => {}
-            Step::Arm(at) => watch.busy_since = Some(at),
-            Step::Hold => {}
-            Step::Clear => watch.busy_since = None,
-            Step::Prompt => {
-                watch.prompted = true;
-                on_prompt();
+        let spell = input_device_is_busy().then_some(BUSY_KEY);
+        let own = own_capture(&app);
+        let dismissed = spell.is_some_and(|key| {
+            app.try_state::<Dismissals>()
+                .is_some_and(|d| d.recent(key, now))
+        });
+        let next = step(&watch, spell, own, dismissed, now);
+        apply(&mut watch, &next);
+        if next == Step::Prompt {
+            if let Some(key) = watch.spell.clone() {
+                on_prompt(Detected { key });
             }
-        }
-        watch.busy = busy;
-        if !busy {
-            watch.busy_since = None;
         }
         std::thread::sleep(POLL_INTERVAL);
     }
@@ -188,10 +269,6 @@ where
 mod tests {
     use super::*;
 
-    fn at(ms: u64) -> Instant {
-        Instant::now() + Duration::from_millis(ms)
-    }
-
     #[test]
     fn the_probe_answers_without_panicking() {
         // Runs the real CoreAudio query on this machine: no assertion on the
@@ -199,52 +276,86 @@ mod tests {
         let _ = input_device_is_busy();
     }
 
-    #[test]
-    fn a_short_blip_in_another_app_never_prompts() {
+    /// Run `ticks` (seconds from the start, the spell key that tick) through
+    /// the watcher and return the seconds at which it prompted.
+    fn prompts_at(ticks: &[(u64, Option<&str>, Own)], dismissals: &Dismissals) -> Vec<u64> {
         let start = Instant::now();
         let mut watch = Watch::default();
-        let arm = step(&watch, true, start);
-        assert!(matches!(arm, Step::Arm(_)));
-        watch.busy_since = Some(start);
-        assert_eq!(step(&watch, true, start + Duration::from_secs(4)), Step::Hold);
-        assert_eq!(step(&watch, false, start + Duration::from_secs(8)), Step::Clear);
+        let mut out = Vec::new();
+        for (secs, spell, own) in ticks {
+            let now = start + Duration::from_secs(*secs);
+            let dismissed = spell.is_some_and(|key| dismissals.recent(key, now));
+            let next = step(&watch, *spell, *own, dismissed, now);
+            apply(&mut watch, &next);
+            if next == Step::Prompt {
+                out.push(*secs);
+            }
+        }
+        out
+    }
+
+    const NONE: Own = Own {
+        meeting: false,
+        dictating: false,
+    };
+    const MEETING: Own = Own {
+        meeting: true,
+        dictating: false,
+    };
+    const DICTATING: Own = Own {
+        meeting: false,
+        dictating: true,
+    };
+
+    #[test]
+    fn a_short_blip_in_another_app_never_prompts() {
+        let ticks = [
+            (0, Some(BUSY_KEY), NONE),
+            (4, Some(BUSY_KEY), NONE),
+            (8, None, NONE),
+        ];
+        assert!(prompts_at(&ticks, &Dismissals::default()).is_empty());
     }
 
     #[test]
-    fn a_confirmed_busy_spell_prompts_once() {
-        let start = Instant::now();
-        let mut watch = Watch {
-            busy_since: Some(start),
-            ..Default::default()
-        };
-        assert_eq!(
-            step(&watch, true, start + CONFIRM_AFTER),
-            Step::Prompt
-        );
-        watch.prompted = true;
-        assert_eq!(step(&watch, true, at(60_000)), Step::Hold);
+    fn a_confirmed_spell_prompts_once() {
+        let ticks: Vec<_> = (0..20).map(|i| (i * 4, Some(BUSY_KEY), NONE)).collect();
+        assert_eq!(prompts_at(&ticks, &Dismissals::default()), vec![12]);
     }
 
     #[test]
-    fn our_own_recording_keeps_the_watcher_quiet() {
-        let start = Instant::now();
-        let watch = Watch {
-            busy: true,
-            own_capture: true,
-            busy_since: Some(start),
-            ..Default::default()
-        };
-        assert_eq!(step(&watch, true, start + CONFIRM_AFTER), Step::Clear);
+    fn the_next_meeting_is_offered_again() {
+        // The first spell ends (the device goes quiet); a later one is a new
+        // meeting and gets its own prompt. This used to be once per launch.
+        let mut ticks: Vec<_> = (0..5).map(|i| (i * 4, Some(BUSY_KEY), NONE)).collect();
+        ticks.push((20, None, NONE));
+        ticks.extend((0..5).map(|i| (100 + i * 4, Some(BUSY_KEY), NONE)));
+        assert_eq!(prompts_at(&ticks, &Dismissals::default()), vec![12, 112]);
     }
 
     #[test]
-    fn a_dismissal_keeps_it_quiet_for_an_earlier_spell() {
+    fn a_dismissal_keeps_it_quiet_for_half_an_hour() {
+        let dismissals = Dismissals::default();
         let start = Instant::now();
-        let watch = Watch {
-            busy_since: Some(start),
-            quiet_since: Some(start),
-            ..Default::default()
-        };
-        assert_eq!(step(&watch, true, start + CONFIRM_AFTER), Step::Hold);
+        dismissals.dismiss(BUSY_KEY, start);
+        assert!(dismissals.recent(BUSY_KEY, start + Duration::from_secs(60)));
+        assert!(!dismissals.recent(BUSY_KEY, start + QUIET_AFTER_DISMISS));
+        let ticks: Vec<_> = (0..5).map(|i| (i * 4, Some(BUSY_KEY), NONE)).collect();
+        assert!(prompts_at(&ticks, &dismissals).is_empty());
+    }
+
+    #[test]
+    fn our_own_meeting_counts_as_the_offer() {
+        // Recording the call covers it; after a manual stop mid-call the
+        // prompt does not come back for the same spell.
+        let mut ticks: Vec<_> = (0..5).map(|i| (i * 4, Some(BUSY_KEY), MEETING)).collect();
+        ticks.extend((5..10).map(|i| (i * 4, Some(BUSY_KEY), NONE)));
+        assert!(prompts_at(&ticks, &Dismissals::default()).is_empty());
+    }
+
+    #[test]
+    fn a_dictation_never_starts_a_spell() {
+        let ticks: Vec<_> = (0..6).map(|i| (i * 4, Some(BUSY_KEY), DICTATING)).collect();
+        assert!(prompts_at(&ticks, &Dismissals::default()).is_empty());
     }
 }

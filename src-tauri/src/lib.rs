@@ -277,6 +277,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::word_suggestions::correct_history_entry,
             commands::meeting::system_audio_supported,
             commands::meeting::set_record_system_audio,
+            commands::meeting::dismiss_meeting_prompt,
             commands::meeting::start_meeting,
             commands::meeting::stop_meeting,
             commands::meeting::cancel_meeting,
@@ -485,20 +486,17 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     // Meeting detection: another app holding the microphone for a while is
     // what a meeting looks like from outside. The watcher never captures
     // anything itself; it only raises a prompt in the window.
+    app_handle.manage(crate::meeting_detect::Dismissals::default());
     {
         let handle = app_handle.clone();
         std::thread::spawn(move || {
             let prompt_handle = handle.clone();
-            crate::meeting_detect::watch_forever(
-                handle.clone(),
-                crate::meeting_detect::own_capture_active,
-                move || {
-                    // The prompt lives in the main window: surface it, without
-                    // taking the keyboard away from whatever is being recorded.
-                    show_main_window(&prompt_handle);
-                    let _ = prompt_handle.emit("meeting-detected", ());
-                },
-            );
+            crate::meeting_detect::watch_forever(handle, move |detected| {
+                // The prompt lives in the main window: surface it, without
+                // taking the keyboard away from whatever is being recorded.
+                show_main_window(&prompt_handle);
+                let _ = prompt_handle.emit("meeting-detected", detected);
+            });
         });
     }
 

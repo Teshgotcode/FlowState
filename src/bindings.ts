@@ -1352,6 +1352,14 @@ async setRecordSystemAudio(enabled: boolean) : Promise<void> {
     await TAURI_INVOKE("set_record_system_audio", { enabled });
 },
 /**
+ * The meeting prompt was closed without recording: stay quiet about this
+ * meeting (the `key` the `meeting-detected` event carried) for half an
+ * hour. A later, different meeting is still offered.
+ */
+async dismissMeetingPrompt(key: string) : Promise<void> {
+    await TAURI_INVOKE("dismiss_meeting_prompt", { key });
+},
+/**
  * Start a meeting session: a recording that runs until it is stopped, not
  * until a dictation hotkey comes up. Its audio is written to a working file
  * while it records, and a live decode keeps a running transcript.

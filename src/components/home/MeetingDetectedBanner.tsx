@@ -5,21 +5,27 @@ import { Mic, X } from "lucide-react";
 
 import { commands } from "@/bindings";
 
+/** The `meeting-detected` payload: the meeting's key, sent back on dismiss. */
+interface MeetingDetected {
+  key: string;
+}
+
 /**
  * A prompt, not a takeover: when another app has held the microphone long
- * enough to look like a meeting, offer to record it. One prompt per busy
- * spell comes from the backend; dismissing here only hides this one.
+ * enough to look like a meeting, offer to record it. One prompt per meeting
+ * comes from the backend; dismissing it keeps that meeting quiet for half
+ * an hour.
  */
 export const MeetingDetectedBanner: React.FC = () => {
   const { t } = useTranslation();
-  const [seen, setSeen] = useState(false);
+  const [detected, setDetected] = useState<MeetingDetected | null>(null);
   const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
     let alive = true;
     let unlisten: (() => void) | undefined;
-    listen("meeting-detected", () => {
-      setSeen(true);
+    listen<MeetingDetected>("meeting-detected", (event) => {
+      setDetected(event.payload);
       setHidden(false);
     }).then((un) => {
       if (alive) unlisten = un;
@@ -31,7 +37,7 @@ export const MeetingDetectedBanner: React.FC = () => {
     };
   }, []);
 
-  if (!seen || hidden) return null;
+  if (!detected || hidden) return null;
 
   return (
     <div className="mb-[16px] flex items-center gap-[10px] rounded-[10px] border border-line bg-surface-soft px-[14px] py-[10px]">
@@ -56,7 +62,10 @@ export const MeetingDetectedBanner: React.FC = () => {
       </button>
       <button
         type="button"
-        onClick={() => setHidden(true)}
+        onClick={() => {
+          commands.dismissMeetingPrompt(detected.key).catch(() => {});
+          setHidden(true);
+        }}
         aria-label={t("meeting.detected.dismiss")}
         className="flex h-[22px] w-[22px] shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-ink-3 hover:bg-wash hover:text-text"
       >
