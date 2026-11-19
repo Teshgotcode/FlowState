@@ -455,8 +455,25 @@ impl SoundClock {
 /// meeting where nobody spoke into the mic still counts when the machine
 /// played sound — a call you only listened to. A meeting that heard
 /// nothing on either track saves nothing, exactly as before WP-0.
-fn keep_meeting(mic_frames: usize, mic_speech: Option<bool>, system_heard: bool) -> bool {
-    mic_frames > 0 && (mic_speech.unwrap_or(true) || system_heard)
+///
+/// Notes the user typed keep the meeting too: discarding it would throw
+/// them away with the audio.
+fn keep_meeting(
+    mic_frames: usize,
+    mic_speech: Option<bool>,
+    system_heard: bool,
+    has_notes: bool,
+) -> bool {
+    mic_frames > 0 && (mic_speech.unwrap_or(true) || system_heard || has_notes)
+}
+
+/// Whether someone spoke into the mic, from the stop's VAD-kept samples
+/// (`None`: the stop could not tell) and the session's own speech clock.
+/// The clock is the stronger witness: a recorder that fails at the stop
+/// (a stalled sink, a delivery thread that died) hands back no samples at
+/// all, and an hour of speech must not read as a silent meeting then.
+fn mic_spoke(stop_samples: Option<&[f32]>, clock_heard: bool) -> Option<bool> {
+    stop_samples.map(|kept| !kept.is_empty() || clock_heard)
 }
 
 /// What the worker's stop flag asks for: 0 keep capturing, `STOP_KEEP`
@@ -973,14 +990,16 @@ impl MeetingManager {
         // working file already has every frame of them.
         let cancel_generation = rm.cancel_generation();
         // The sink's samples are only what VAD kept (all of it with VAD
-        // off): empty means nobody spoke into the mic. `None` is a stop
-        // that could not tell.
-        let mic_speech = rm
-            .stop_recording(MEETING_BINDING_ID, cancel_generation)
-            .map(|kept| !kept.is_empty());
+        // off): empty means nobody spoke into the mic, unless the session's
+        // speech clock heard someone. `None` is a stop that could not tell.
+        let kept = rm.stop_recording(MEETING_BINDING_ID, cancel_generation);
         rm.set_frame_tap(None);
         rm.set_speech_tap(None);
-        session.mic_sound = None;
+        let mic_heard = session
+            .mic_sound
+            .take()
+            .is_some_and(|clock| clock.last_heard().is_some());
+        let mic_speech = mic_spoke(kept.as_deref(), mic_heard);
         // The live decode was the running preview; the entry's text comes
         // from the background job, which transcribes the finished recording
         // chunk by chunk and yields to dictation.
@@ -995,7 +1014,8 @@ impl MeetingManager {
         let system_info = drain_system_track(&hm, system_track);
         let system_heard =
             system_info.is_some() && system_sound.is_some_and(|sound| sound.last_heard().is_some());
-        let entry_id = if !keep_meeting(working.frames(), mic_speech, system_heard) {
+        let has_notes = !session.notes.trim().is_empty();
+        let entry_id = if !keep_meeting(working.frames(), mic_speech, system_heard, has_notes) {
             debug!(
                 "The meeting heard no speech and the machine played nothing; discarding the working file"
             );
@@ -1294,18 +1314,37 @@ mod tests {
     fn a_meeting_nobody_spoke_in_saves_no_entry() {
         // The mic file has every frame, but VAD kept none and the machine
         // played nothing: no entry, as before the raw tap.
-        assert!(!keep_meeting(48_000, Some(false), false));
+        assert!(!keep_meeting(48_000, Some(false), false, false));
         // No frames at all is still nothing.
-        assert!(!keep_meeting(0, Some(true), true));
+        assert!(!keep_meeting(0, Some(true), true, false));
+    }
+
+    #[test]
+    fn a_stop_that_lost_the_samples_still_knows_someone_spoke() {
+        // The recorder failed at the stop and handed back nothing, but the
+        // speech clock heard the mic: the hour of audio is kept.
+        let spoke = mic_spoke(Some(&[]), true);
+        assert_eq!(spoke, Some(true));
+        assert!(keep_meeting(48_000, spoke, false, false));
+        // Nothing kept and nothing heard is a silent mic.
+        assert_eq!(mic_spoke(Some(&[]), false), Some(false));
+        assert_eq!(mic_spoke(Some(&[0.1]), false), Some(true));
+        assert_eq!(mic_spoke(None, false), None);
+    }
+
+    #[test]
+    fn typed_notes_keep_a_meeting_nobody_spoke_in() {
+        assert!(keep_meeting(48_000, Some(false), false, true));
+        assert!(!keep_meeting(0, Some(false), false, true));
     }
 
     #[test]
     fn speech_on_either_track_keeps_the_meeting() {
-        assert!(keep_meeting(48_000, Some(true), false));
+        assert!(keep_meeting(48_000, Some(true), false, false));
         // Only the far end spoke: the call you listened to is kept.
-        assert!(keep_meeting(48_000, Some(false), true));
+        assert!(keep_meeting(48_000, Some(false), true, false));
         // A stop that could not read the sink keeps the audio.
-        assert!(keep_meeting(48_000, None, false));
+        assert!(keep_meeting(48_000, None, false, false));
     }
 
     #[test]
