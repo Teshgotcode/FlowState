@@ -6,6 +6,7 @@ use log::{debug, info, warn};
 use std::time::Instant;
 use transcribe_cpp::Transcript;
 
+use super::speech_map::{keep_speech, SpeechMap};
 use super::{
     agreed_language, engine_error, offset_segments, post_process_transcription_text,
     real_time_factor, samples_to_ms, timed_segments, BatchContext, TranscriptSegment,
@@ -13,7 +14,8 @@ use super::{
 };
 use crate::audio_toolkit::chunking::Chunker;
 use crate::engine_supervisor::EngineError;
-use crate::managers::audio::create_detector;
+use crate::managers::audio::{create_detector, create_smoothed_detector};
+use crate::settings::get_settings;
 
 /// Tries per chunk when a dictation's cancel interrupts it.
 const MAX_CHUNK_ATTEMPTS: usize = 3;
@@ -34,6 +36,36 @@ pub trait ChunkControl {
 }
 
 impl TranscriptionManager {
+    /// A meeting track's audio for the background job: only its speech, as
+    /// the recording-time VAD would have kept it, and the map that puts the
+    /// segments back on the track's own timeline. A meeting's files keep
+    /// every frame so the two tracks line up; their silences are not worth
+    /// decoding, and whisper invents text over long quiet stretches. With
+    /// VAD off in settings, or a VAD that fails to run, the whole track is
+    /// decoded as it is and there is no map.
+    pub fn meeting_speech(&self, audio: Vec<f32>) -> (Vec<f32>, Option<SpeechMap>) {
+        let settings = get_settings(&self.app_handle);
+        if !settings.vad_enabled {
+            return (audio, None);
+        }
+        let kept = create_smoothed_detector(settings.vad_backend, &self.app_handle)
+            .and_then(|mut vad| keep_speech(&mut vad, &audio));
+        match kept {
+            Ok((speech, map)) => {
+                info!(
+                    "Meeting audio: decoding {:.1}s of speech out of {:.1}s",
+                    speech.len() as f64 / 16_000.0,
+                    audio.len() as f64 / 16_000.0
+                );
+                (speech, Some(map))
+            }
+            Err(e) => {
+                warn!("Meeting audio: VAD failed, decoding the whole track: {e:#}");
+                (audio, None)
+            }
+        }
+    }
+
     /// Transcribe `audio` chunk by chunk with the selected model, one
     /// paragraph per chunk. `None` if `control` stopped it.
     pub fn transcribe_in_chunks(

@@ -1,4 +1,6 @@
-use super::{AudioFrameCallback, CaptureSink, CaptureVad, LevelCallback, VadPolicy};
+use super::{
+    AudioFrameCallback, CaptureSink, CaptureVad, LevelCallback, RawFrameCallback, VadPolicy,
+};
 use crate::audio_toolkit::vad::{VadFrame, VoiceActivityDetector};
 use handy_recorder::{AudioChunk, Sink};
 use std::sync::{mpsc, Arc, Mutex};
@@ -40,6 +42,7 @@ struct Harness {
     sink: CaptureSink,
     ready: mpsc::Receiver<()>,
     fed: Arc<Mutex<Vec<f32>>>,
+    raw: Arc<Mutex<Vec<f32>>>,
     hangover: Arc<Mutex<Option<usize>>>,
     resets: Arc<Mutex<usize>>,
 }
@@ -56,6 +59,11 @@ fn harness(policy: VadPolicy) -> Harness {
         let fed = Arc::clone(&fed);
         Arc::new(move |frame: &[f32]| fed.lock().unwrap().extend_from_slice(frame))
     };
+    let raw = Arc::new(Mutex::new(Vec::new()));
+    let on_raw: RawFrameCallback = {
+        let raw = Arc::clone(&raw);
+        Arc::new(move |frame: &[f32]| raw.lock().unwrap().extend_from_slice(frame))
+    };
     let on_levels: LevelCallback = Arc::new(|_| {});
     let (ready_tx, ready) = mpsc::channel();
     let sink = CaptureSink::new(
@@ -63,12 +71,14 @@ fn harness(policy: VadPolicy) -> Harness {
         policy,
         on_levels,
         on_audio,
+        on_raw,
         ready_tx,
     );
     Harness {
         sink,
         ready,
         fed,
+        raw,
         hangover,
         resets,
     }
@@ -175,4 +185,30 @@ fn finish_returns_the_detector_for_the_next_recording() {
     let captured = h.sink.finish();
     assert_eq!(captured.vad.frame_samples(), FRAME);
     assert_eq!(captured.vad.hangover_for(VadPolicy::Streaming), 20);
+}
+
+#[test]
+fn the_raw_feed_gets_every_real_frame_while_vad_gates_the_rest() {
+    let mut h = harness(VadPolicy::Offline);
+    h.sink.process_chunk(chunk(&[1.0; FRAME], FRAME));
+    h.sink.process_chunk(chunk(&[0.0; FRAME], FRAME));
+    // Final chunk: two real samples, two of zero padding.
+    h.sink.process_chunk(chunk(&[2.0, 2.0, 0.0, 0.0], 2));
+
+    // A meeting's working file stays on the wall clock: the silence is in it
+    // and the padding is not.
+    let raw = [[1.0; FRAME].as_slice(), &[0.0; FRAME], &[2.0, 2.0]].concat();
+    assert_eq!(*h.raw.lock().unwrap(), raw);
+    // A dictation's samples and the live decode still see speech only.
+    let speech = [[1.0; FRAME], [2.0, 2.0, 0.0, 0.0]].concat();
+    assert_eq!(*h.fed.lock().unwrap(), speech);
+    assert_eq!(h.sink.finish().samples, speech);
+}
+
+#[test]
+fn with_vad_disabled_both_feeds_get_the_same_frames() {
+    let mut h = harness(VadPolicy::Disabled);
+    h.sink.process_chunk(chunk(&[1.0, 0.0, 2.0, 0.0], FRAME));
+    h.sink.process_chunk(chunk(&[3.0, 0.0, 0.0, 0.0], 1));
+    assert_eq!(*h.raw.lock().unwrap(), *h.fed.lock().unwrap());
 }

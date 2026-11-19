@@ -66,6 +66,11 @@ pub type LevelCallback = Arc<dyn Fn(Vec<f32>) + Send + Sync + 'static>;
 /// Receives each 16 kHz mono frame that passes the recording's VAD policy, in
 /// order. Used to feed live streaming transcription as audio arrives.
 pub type AudioFrameCallback = Arc<dyn Fn(&[f32]) + Send + Sync + 'static>;
+/// Receives every real 16 kHz mono frame of a recording, before VAD and
+/// without padding, so its stream stays on the wall clock. A meeting's
+/// working file is fed from here: its mic segments must line up with the
+/// system track, which keeps every frame too.
+pub type RawFrameCallback = Arc<dyn Fn(&[f32]) + Send + Sync + 'static>;
 
 /// What a finished recording hands back.
 pub struct CapturedAudio {
@@ -87,6 +92,7 @@ pub struct CaptureSink {
     visualizer: AudioVisualiser,
     on_levels: LevelCallback,
     on_audio: AudioFrameCallback,
+    on_raw: RawFrameCallback,
     /// Signalled on the first chunk: the device is delivering audio. Silence
     /// counts; readiness is not speech.
     ready: Option<mpsc::Sender<()>>,
@@ -106,6 +112,7 @@ impl CaptureSink {
         policy: VadPolicy,
         on_levels: LevelCallback,
         on_audio: AudioFrameCallback,
+        on_raw: RawFrameCallback,
         ready: mpsc::Sender<()>,
     ) -> Self {
         if policy != VadPolicy::Disabled {
@@ -125,6 +132,7 @@ impl CaptureSink {
             ),
             on_levels,
             on_audio,
+            on_raw,
             ready: Some(ready),
             samples: Vec::new(),
             heard_sound: false,
@@ -180,6 +188,7 @@ impl Sink for CaptureSink {
 
         // Mono by construction: the recorder mixes down or picks one channel.
         let real = &chunk.samples[..chunk.valid_frames];
+        (self.on_raw)(real);
         if let Some(levels) = self.visualizer.feed(real) {
             (self.on_levels)(levels);
         }

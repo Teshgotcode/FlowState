@@ -39,6 +39,7 @@ mod chunked;
 mod job;
 mod live;
 pub mod policy;
+pub mod speech_map;
 
 pub use job::ChunkControl;
 

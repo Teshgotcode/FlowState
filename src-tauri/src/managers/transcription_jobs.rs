@@ -331,6 +331,14 @@ impl TranscriptionJobManager {
             } else {
                 None
             };
+        // A meeting's file keeps every frame (WP-0), silences included:
+        // only its speech is decoded, and the segments go back onto the
+        // recording's timeline below.
+        let (samples, speech_map) = if is_meeting {
+            tm.meeting_speech(samples)
+        } else {
+            (samples, None)
+        };
         let Some(Transcription {
             text,
             language,
@@ -339,6 +347,9 @@ impl TranscriptionJobManager {
         else {
             return Ok(());
         };
+        if let Some(map) = &speech_map {
+            map.restore(&mut segments);
+        }
         if text.is_empty() {
             return Err(anyhow!("Recording contains no speech"));
         }
@@ -441,6 +452,8 @@ impl TranscriptionJobManager {
         if samples.is_empty() {
             return Err(anyhow!("the system track has no audio"));
         }
+        // Like the mic track: decode the speech, keep the track's timeline.
+        let (samples, speech_map) = tm.meeting_speech(samples);
         let control = Control {
             manager: self,
             entry_id,
@@ -462,6 +475,9 @@ impl TranscriptionJobManager {
         }
         if cancelled.load(Ordering::Acquire) {
             return Ok(());
+        }
+        if let Some(map) = &speech_map {
+            map.restore(&mut system_segments);
         }
         // Line the system track's timeline up with the mic's.
         for segment in &mut system_segments {

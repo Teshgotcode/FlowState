@@ -1,5 +1,5 @@
 use crate::audio_toolkit::{
-    audio::{AudioFrameCallback, LevelCallback},
+    audio::{AudioFrameCallback, LevelCallback, RawFrameCallback},
     vad::{
         frames_for_duration_ms, EarshotVad, SmoothedVad, VAD_OFFLINE_HANGOVER_MS, VAD_ONSET_MS,
         VAD_PREFILL_MS, VAD_STREAMING_HANGOVER_MS,
@@ -438,8 +438,10 @@ fn open_microphone_on_channel(
 /* ──────────────────────────────────────────────────────────────── */
 
 /// Receives every frame of every recording while installed — the meeting
-/// session's working file. The frames are exactly the ones the sink keeps and
-/// the ones the stream router feeds, in order.
+/// session's working file. The frames are every real frame the device
+/// delivered, before VAD, so the file stays on the wall clock and its
+/// segments line up with the system track; the sink's samples and the stream
+/// router still get only what VAD keeps.
 pub type FrameTap = Arc<dyn Fn(&[f32]) + Send + Sync + 'static>;
 
 /// The installed [`FrameTap`], if any. A recording without one pays a single
@@ -505,6 +507,8 @@ pub struct AudioRecordingManager {
     /// VAD-passed frames for live streaming, via a shared `StreamRouter`
     /// (captured directly, not via Tauri state — see its docs).
     on_audio: AudioFrameCallback,
+    /// Every real frame, before VAD, for the frame tap.
+    on_raw: RawFrameCallback,
     is_open: Arc<Mutex<bool>>,
     is_recording: Arc<Mutex<bool>>,
     mute_state: Arc<Mutex<MuteState>>,
@@ -529,8 +533,8 @@ pub struct AudioRecordingManager {
     cached_device: Arc<Mutex<Option<(String, String)>>>,
     /// The last recording was all-zero samples, not just audio without speech.
     last_input_silent: Arc<AtomicBool>,
-    /// A recording-independent frame tap (a meeting's working file), fed from
-    /// the same callback the stream router uses. Empty for dictations.
+    /// A recording-independent frame tap (a meeting's working file), fed
+    /// every frame before VAD. Empty for dictations.
     frame_tap: Arc<FrameTapSlot>,
 }
 
@@ -554,10 +558,8 @@ impl AudioRecordingManager {
         };
         let frame_tap: Arc<FrameTapSlot> = Arc::default();
         let tap_slot = Arc::clone(&frame_tap);
-        let on_audio: AudioFrameCallback = Arc::new(move |frame| {
-            stream_router.feed(frame);
-            tap_slot.feed(frame);
-        });
+        let on_audio: AudioFrameCallback = Arc::new(move |frame| stream_router.feed(frame));
+        let on_raw: RawFrameCallback = Arc::new(move |frame| tap_slot.feed(frame));
 
         let manager = Self {
             state: Arc::new(Mutex::new(RecordingState::Idle)),
@@ -569,6 +571,7 @@ impl AudioRecordingManager {
             selected_channel: Arc::new(Mutex::new(settings.selected_channel)),
             on_levels,
             on_audio,
+            on_raw,
             is_open: Arc::new(Mutex::new(false)),
             is_recording: Arc::new(Mutex::new(false)),
             mute_state: Arc::new(Mutex::new(MuteState::default())),
@@ -1084,6 +1087,7 @@ impl AudioRecordingManager {
                 vad_policy,
                 Arc::clone(&self.on_levels),
                 Arc::clone(&self.on_audio),
+                Arc::clone(&self.on_raw),
                 ready_tx,
             );
 

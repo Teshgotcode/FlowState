@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Instant;
 use tauri::{AppHandle, Manager};
@@ -272,7 +272,8 @@ impl WorkingFile {
         })
     }
 
-    /// Append one captured frame (16 kHz mono, exactly what the sink keeps).
+    /// Append one captured frame (mono, at the file's rate). Each track's
+    /// file gets every frame its device delivered, silence included.
     fn write_frame(&mut self, frame: &[f32]) {
         if self.write_error.is_some() {
             return;
@@ -366,6 +367,12 @@ impl WorkingFile {
 /// the finished recording's file name and how far into the meeting its
 /// capture began (the mic had usually already been running for a moment),
 /// or why there is nothing to add.
+///
+/// The offset is measured between the first frame each track's file
+/// received (see [`track_offset_ms`]), so both devices' start-up latency is
+/// in it. What it cannot see: audio the drivers buffered before the first
+/// delivery (tens of ms), and clock drift between two devices over a long
+/// meeting (AirPods mic vs built-in speakers, up to ~0.5 s over two hours).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SystemOutcome {
     Captured {
@@ -484,6 +491,7 @@ fn start_system_track(
     app: &AppHandle,
     settings: &AppSettings,
     mic_started: Instant,
+    mic_first_frame: Arc<OnceLock<Instant>>,
     working_path: PathBuf,
 ) -> Option<SystemTrack> {
     if !crate::system_audio::supported() {
@@ -501,7 +509,7 @@ fn start_system_track(
         .name("flowstate-meeting-system".into())
         .spawn({
             let stop = Arc::clone(&stop);
-            move || system_track_worker(working_path, mic_started, stop, tx)
+            move || system_track_worker(working_path, mic_started, mic_first_frame, stop, tx)
         })
         .ok()?;
     Some(SystemTrack {
@@ -519,6 +527,7 @@ fn start_system_track(
 fn system_track_worker(
     working_path: PathBuf,
     mic_started: Instant,
+    mic_first_frame: Arc<OnceLock<Instant>>,
     stop: Arc<AtomicU32>,
     out: std::sync::mpsc::Sender<SystemOutcome>,
 ) {
@@ -541,9 +550,12 @@ fn system_track_worker(
                     ))
                 }
             };
+            let first_frame: Arc<OnceLock<Instant>> = Arc::default();
             let sink: FramesSink = {
                 let working = Arc::clone(&working);
+                let first_frame = Arc::clone(&first_frame);
                 Arc::new(move |frames: &[f32]| {
+                    first_frame.get_or_init(Instant::now);
                     working.lock().unwrap().write_frame(frames);
                 })
             };
@@ -556,9 +568,11 @@ fn system_track_worker(
                     break 'capture SystemOutcome::Failed(e.to_string());
                 }
             };
-            let offset_ms = mic_started.elapsed().as_millis() as i64;
+            // Only a fallback: the first frames' arrival, read at the stop,
+            // is the better anchor.
+            let started_offset_ms = mic_started.elapsed().as_millis() as i64;
             info!(
-                "System audio track recording ({} Hz), {offset_ms} ms after the mic",
+                "System audio track recording ({} Hz), {started_offset_ms} ms after the mic start",
                 recorder.sample_rate()
             );
             while stop.load(Ordering::Acquire) == 0 {
@@ -580,6 +594,13 @@ fn system_track_worker(
                 }
                 break 'capture SystemOutcome::NoAudio;
             }
+            // The mic's tap is already removed at this point (the stop ends
+            // the mic first), so its first frame is known if it had one.
+            let offset_ms = track_offset_ms(
+                mic_first_frame.get().copied(),
+                first_frame.get().copied(),
+                started_offset_ms,
+            );
             match working.finish() {
                 Ok(file_name) => SystemOutcome::Captured {
                     file_name,
@@ -594,7 +615,25 @@ fn system_track_worker(
     {
         // No CoreAudio to tap; supported() already said so and the worker
         // never runs. Kept only so the meeting code is platform-clean.
-        let _ = (working_path, mic_started, stop, out);
+        let _ = (working_path, mic_started, mic_first_frame, stop, out);
+    }
+}
+
+/// Where the system track starts on the mic track's timeline, in ms: the gap
+/// between the first frame each working file received. Both files then hold
+/// every frame from there on (the mic's tap sits before VAD), so this one
+/// number lines the two tracks up. Negative when the system track started
+/// first. Without both first frames, `fallback` (measured from the mic's
+/// start request) stands.
+fn track_offset_ms(
+    mic_first_frame: Option<Instant>,
+    system_first_frame: Option<Instant>,
+    fallback: i64,
+) -> i64 {
+    match (mic_first_frame, system_first_frame) {
+        (Some(mic), Some(system)) if system >= mic => system.duration_since(mic).as_millis() as i64,
+        (Some(mic), Some(system)) => -(mic.duration_since(system).as_millis() as i64),
+        _ => fallback,
     }
 }
 
@@ -741,13 +780,19 @@ impl MeetingManager {
             }
         };
 
-        // The tap receives exactly the frames the sink keeps, from the same
-        // callback the stream router is fed by. Installed before the capture
-        // starts and only while this meeting records, so no dictation's audio
-        // can end up in a meeting's file.
+        // The tap receives every frame the microphone delivers, before VAD:
+        // the file stays on the wall clock, so its segments line up with the
+        // system track's (WP-0). The live decode and a dictation still get
+        // VAD-gated audio; the batch job skips the silences itself
+        // (`TranscriptionManager::meeting_speech`). Installed before the
+        // capture starts and only while this meeting records, so no
+        // dictation's audio can end up in a meeting's file.
+        let mic_first_frame: Arc<OnceLock<Instant>> = Arc::default();
         let previous_tap = rm.set_frame_tap(Some({
             let working = Arc::clone(&working);
+            let first_frame = Arc::clone(&mic_first_frame);
             Arc::new(move |frame| {
+                first_frame.get_or_init(Instant::now);
                 working.lock().unwrap().write_frame(frame);
             })
         }));
@@ -783,6 +828,7 @@ impl MeetingManager {
             app,
             &settings,
             started,
+            mic_first_frame,
             hm.recordings_dir().join(format!(
                 "flowstate-meeting-{stamp}-system.wav.{WORKING_SUFFIX}"
             )),
@@ -1099,6 +1145,26 @@ mod tests {
         state
             .start(now, 2, working_path(), false)
             .expect("an aborted session can start again");
+    }
+
+    /* ---- the two tracks' alignment ------------------------------------------ */
+
+    #[test]
+    fn the_offset_is_the_gap_between_the_first_frames() {
+        let mic = Instant::now();
+        let system = mic + Duration::from_millis(740);
+        // A slow mic start no longer leaks into the offset: the first
+        // frames are the anchor, not the start request.
+        assert_eq!(track_offset_ms(Some(mic), Some(system), 9_999), 740);
+        // A system track that delivered first starts before the mic's file.
+        assert_eq!(track_offset_ms(Some(system), Some(mic), 9_999), -740);
+    }
+
+    #[test]
+    fn without_both_first_frames_the_start_measure_stands() {
+        let now = Instant::now();
+        assert_eq!(track_offset_ms(None, Some(now), 120), 120);
+        assert_eq!(track_offset_ms(Some(now), None, 120), 120);
     }
 
     /* ---- the working file: written underways, cleaned on cancel ------------ */
