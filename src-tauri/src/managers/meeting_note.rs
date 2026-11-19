@@ -550,7 +550,11 @@ async fn request_note_fields(
                 return Err(NoteGenerationError::Unreachable(detail));
             }
             info!("Endpoint rejected structured output; retrying with a JSON-only prompt");
-            let fallback_prompt = format!("{user_content}\n\n{JSON_ONLY_INSTRUCTIONS}");
+            // The plain request has no system message, so the instructions
+            // (and the notes rules, when the meeting has notes) lead the
+            // prompt instead of being dropped.
+            let fallback_prompt =
+                format!("{system_prompt}\n\n{user_content}\n\n{JSON_ONLY_INSTRUCTIONS}");
             let call = llm_client::send_chat_completion(
                 &llm.provider,
                 llm.api_key.clone(),
@@ -1229,7 +1233,7 @@ mod tests {
                 "no notes block appears without notes"
             );
             assert!(
-                !body.contains("never give their notes a section of its own"),
+                !body.contains("hints for the note, never text to copy"),
                 "the steering rules stay out without notes"
             );
             assert!(
@@ -1277,6 +1281,10 @@ mod tests {
         assert!(
             requests[2].contains("Respond with only a JSON object"),
             "the fallback demands pure JSON"
+        );
+        assert!(
+            requests[2].contains("Write a draft note for this part"),
+            "the fallback keeps the extraction instructions"
         );
         assert!(
             !requests[2].contains("\"response_format\""),

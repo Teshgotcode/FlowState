@@ -500,7 +500,10 @@ async fn request_answer(
                 return Err(AskError::Unreachable(detail));
             }
             info!("Endpoint rejected structured output; retrying with a JSON-only prompt");
-            let fallback_prompt = format!("{user_content}\n\n{JSON_ONLY_INSTRUCTIONS}");
+            // The plain request has no system message: lead with the
+            // instructions instead of dropping them.
+            let fallback_prompt =
+                format!("{ASK_SYSTEM_PROMPT}\n\n{user_content}\n\n{JSON_ONLY_INSTRUCTIONS}");
             let call = llm_client::send_chat_completion(
                 &llm.provider,
                 llm.api_key.clone(),
