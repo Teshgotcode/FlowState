@@ -524,6 +524,10 @@ impl TranscriptionJobManager {
             .as_ref()
             .and_then(|m| m.segments.clone())
             .unwrap_or_default();
+        // Taken before the echo check: a mic whose every segment was the
+        // far end's echo still had timed segments, and its text (all echo)
+        // must not come back through the J1 path below.
+        let mic_timed = !mic_segments.is_empty();
         // A mic without timed segments (J1) keeps its whole text in the
         // merge; dropping lines by plain text alone is not safe, so it is
         // not checked for echo.
@@ -563,8 +567,13 @@ impl TranscriptionJobManager {
                 }
             }
         }
-        let (text, merged) =
-            merge_transcripts(mic_segments, system_segments, &entry.transcription_text, &text);
+        let (text, merged) = merge_transcripts(
+            mic_segments,
+            system_segments,
+            mic_timed,
+            &entry.transcription_text,
+            &text,
+        );
         hm.save_merged_transcript(entry_id, text, merged)?;
         Ok(())
     }
@@ -575,15 +584,18 @@ impl TranscriptionJobManager {
 /// segment (with its diarized speakers) reads before the system's. A mic
 /// take without timed segments keeps its transcript: rebuilding the text
 /// from the segments alone would replace it with the system track's words
-/// alone (J1), so its text is kept and the system text appended. The text
-/// stays unlabeled: the refine pass and search read it as plain words.
+/// alone (J1), so its text is kept and the system text appended. `mic_timed`
+/// says whether the mic had timed segments before the echo check: one
+/// whose segments were all echo is not J1, and its text is not kept. The
+/// text stays unlabeled: the refine pass and search read it as plain words.
 fn merge_transcripts(
     mic_segments: Vec<TranscriptSegment>,
     mut system_segments: Vec<TranscriptSegment>,
+    mic_timed: bool,
     mic_text: &str,
     system_text: &str,
 ) -> (String, Vec<TranscriptSegment>) {
-    let mic_had_segments = !mic_segments.is_empty();
+    let mic_had_segments = mic_timed || !mic_segments.is_empty();
     // Two tracks are being merged, so every segment says which one it came
     // from: the note, the ask and the window label them You and Them. A
     // meeting whose system track stayed silent never gets here, and its
@@ -680,10 +692,27 @@ mod tests {
         let (text, merged) = merge_transcripts(
             Vec::new(),
             vec![segment(0, "system says"), segment(2000, "hello")],
+            false,
             "the mic heard this",
             "system says hello",
         );
         assert_eq!(text, "the mic heard this system says hello");
+        assert_eq!(merged.len(), 2);
+    }
+
+    /// Every mic segment was the far end's echo and the echo check dropped
+    /// them all: the mic's text is that same echo, so it must not return
+    /// through the J1 path ahead of the system's words.
+    #[test]
+    fn a_mic_left_empty_by_the_echo_check_does_not_bring_its_text_back() {
+        let (text, merged) = merge_transcripts(
+            Vec::new(),
+            vec![segment(0, "system says"), segment(2000, "hello")],
+            true,
+            "system says hello",
+            "system says hello",
+        );
+        assert_eq!(text, "system says hello");
         assert_eq!(merged.len(), 2);
     }
 
@@ -692,7 +721,7 @@ mod tests {
         let mut mic = segment(0, "hei");
         mic.speaker_id = Some(1);
         let (text, merged) =
-            merge_transcripts(vec![mic], vec![segment(500, "hallo")], "hei", "hallo");
+            merge_transcripts(vec![mic], vec![segment(500, "hallo")], true, "hei", "hallo");
         assert_eq!(text, "hei hallo");
         assert_eq!(merged[0].track, Some(SegmentTrack::Mic));
         assert_eq!(merged[0].speaker_id, Some(1), "the mic keeps its speaker");
@@ -704,6 +733,7 @@ mod tests {
         let (text, merged) = merge_transcripts(
             vec![segment(1000, "mic two"), segment(0, "mic one")],
             vec![segment(500, "sys half")],
+            true,
             "ignored when segments exist",
             "ignored too",
         );
@@ -719,6 +749,7 @@ mod tests {
         let (text, _) = merge_transcripts(
             vec![segment(100, "mic")],
             vec![segment(100, "sys")],
+            true,
             "",
             "",
         );
