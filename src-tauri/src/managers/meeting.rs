@@ -25,10 +25,10 @@ use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
@@ -385,6 +385,62 @@ enum SystemOutcome {
     Failed(String),
 }
 
+/// A system-track frame this loud (RMS) is sound: a call's far end, a video,
+/// a notification. Below it the machine played nothing worth keeping; a
+/// silent tap delivers digital zeros, so the bar only has to clear noise.
+const SYSTEM_SOUND_RMS: f32 = 0.003;
+
+/// Whether a frame carries sound at `threshold` (RMS, full scale 1.0).
+fn audible(frame: &[f32], threshold: f32) -> bool {
+    if frame.is_empty() {
+        return false;
+    }
+    let energy: f32 = frame.iter().map(|s| s * s).sum();
+    (energy / frame.len() as f32).sqrt() >= threshold
+}
+
+/// When a track was last heard, written from its capture thread and read by
+/// the stop. Stored as milliseconds after `base`, plus one, so zero means
+/// "never heard" without a lock.
+pub(crate) struct SoundClock {
+    base: Instant,
+    last: AtomicU64,
+}
+
+impl SoundClock {
+    fn new(base: Instant) -> Self {
+        Self {
+            base,
+            last: AtomicU64::new(0),
+        }
+    }
+
+    /// The track was heard just now.
+    fn mark(&self) {
+        let ms = self.base.elapsed().as_millis() as u64 + 1;
+        self.last.store(ms, Ordering::Relaxed);
+    }
+
+    /// The last moment the track was heard, if it ever was.
+    fn last_heard(&self) -> Option<Instant> {
+        match self.last.load(Ordering::Relaxed) {
+            0 => None,
+            ms => Some(self.base + Duration::from_millis(ms - 1)),
+        }
+    }
+}
+
+/// Whether a stopped meeting is worth a history entry. The mic file keeps
+/// every frame (WP-0), so "it has frames" no longer means "someone spoke":
+/// the sink's VAD-kept samples answer that (`mic_speech`; `None` when the
+/// stop could not tell, which keeps the entry rather than lose audio). A
+/// meeting where nobody spoke into the mic still counts when the machine
+/// played sound — a call you only listened to. A meeting that heard
+/// nothing on either track saves nothing, exactly as before WP-0.
+fn keep_meeting(mic_frames: usize, mic_speech: Option<bool>, system_heard: bool) -> bool {
+    mic_frames > 0 && (mic_speech.unwrap_or(true) || system_heard)
+}
+
 /// What the worker's stop flag asks for: 0 keep capturing, `STOP_KEEP`
 /// stop and finalize the recording, `STOP_DISCARD` stop and delete the
 /// working file (a cancelled meeting leaves nothing).
@@ -397,6 +453,8 @@ const STOP_DISCARD: u32 = 2;
 /// own thread.
 struct SystemTrack {
     stop: Arc<AtomicU32>,
+    /// When the machine last played sound into the tap.
+    sound: Arc<SoundClock>,
     join: Option<thread::JoinHandle<()>>,
     outcome: std::sync::mpsc::Receiver<SystemOutcome>,
 }
@@ -504,16 +562,19 @@ fn start_system_track(
     }
     let _ = app; // the decision is made; the worker needs no app handle
     let stop = Arc::new(AtomicU32::new(0));
+    let sound = Arc::new(SoundClock::new(mic_started));
     let (tx, rx) = std::sync::mpsc::channel();
     let join = thread::Builder::new()
         .name("flowstate-meeting-system".into())
         .spawn({
             let stop = Arc::clone(&stop);
-            move || system_track_worker(working_path, mic_started, mic_first_frame, stop, tx)
+            let sound = Arc::clone(&sound);
+            move || system_track_worker(working_path, mic_started, mic_first_frame, sound, stop, tx)
         })
         .ok()?;
     Some(SystemTrack {
         stop,
+        sound,
         join: Some(join),
         outcome: rx,
     })
@@ -528,6 +589,7 @@ fn system_track_worker(
     working_path: PathBuf,
     mic_started: Instant,
     mic_first_frame: Arc<OnceLock<Instant>>,
+    sound: Arc<SoundClock>,
     stop: Arc<AtomicU32>,
     out: std::sync::mpsc::Sender<SystemOutcome>,
 ) {
@@ -556,6 +618,9 @@ fn system_track_worker(
                 let first_frame = Arc::clone(&first_frame);
                 Arc::new(move |frames: &[f32]| {
                     first_frame.get_or_init(Instant::now);
+                    if audible(frames, SYSTEM_SOUND_RMS) {
+                        sound.mark();
+                    }
                     working.lock().unwrap().write_frame(frames);
                 })
             };
@@ -615,7 +680,7 @@ fn system_track_worker(
     {
         // No CoreAudio to tap; supported() already said so and the worker
         // never runs. Kept only so the meeting code is platform-clean.
-        let _ = (working_path, mic_started, mic_first_frame, stop, out);
+        let _ = (working_path, mic_started, mic_first_frame, sound, stop, out);
     }
 }
 
@@ -871,7 +936,12 @@ impl MeetingManager {
         // finalized. The samples the sink accumulated are dropped — the
         // working file already has every frame of them.
         let cancel_generation = rm.cancel_generation();
-        let _ = rm.stop_recording(MEETING_BINDING_ID, cancel_generation);
+        // The sink's samples are only what VAD kept (all of it with VAD
+        // off): empty means nobody spoke into the mic. `None` is a stop
+        // that could not tell.
+        let mic_speech = rm
+            .stop_recording(MEETING_BINDING_ID, cancel_generation)
+            .map(|kept| !kept.is_empty());
         rm.set_frame_tap(None);
         // The live decode was the running preview; the entry's text comes
         // from the background job, which transcribes the finished recording
@@ -883,14 +953,19 @@ impl MeetingManager {
         let mut working = working.lock().unwrap();
         // The system track ends with the meeting; whatever it captured rides
         // along on the entry so the transcription can merge the two.
+        let system_sound = system_track.as_ref().map(|track| Arc::clone(&track.sound));
         let system_info = drain_system_track(&hm, system_track);
-        let entry_id = if working.frames() == 0 {
-            debug!("The meeting captured no audio; discarding the working file");
+        let system_heard =
+            system_info.is_some() && system_sound.is_some_and(|sound| sound.last_heard().is_some());
+        let entry_id = if !keep_meeting(working.frames(), mic_speech, system_heard) {
+            debug!(
+                "The meeting heard no speech and the machine played nothing; discarding the working file"
+            );
             if let Err(e) = working.discard() {
                 error!("Failed to clean up the empty meeting working file: {e}");
             }
-            // No mic track means no entry, so the system track's finished
-            // file must not be orphaned either.
+            // No entry, so the system track's finished file must not be
+            // orphaned either.
             if let Some(system) = &system_info {
                 remove_recording_quietly(&hm.recordings_dir().join(&system.file_name));
             }
@@ -1145,6 +1220,42 @@ mod tests {
         state
             .start(now, 2, working_path(), false)
             .expect("an aborted session can start again");
+    }
+
+    /* ---- a silent meeting saves nothing ------------------------------------- */
+
+    #[test]
+    fn a_meeting_nobody_spoke_in_saves_no_entry() {
+        // The mic file has every frame, but VAD kept none and the machine
+        // played nothing: no entry, as before the raw tap.
+        assert!(!keep_meeting(48_000, Some(false), false));
+        // No frames at all is still nothing.
+        assert!(!keep_meeting(0, Some(true), true));
+    }
+
+    #[test]
+    fn speech_on_either_track_keeps_the_meeting() {
+        assert!(keep_meeting(48_000, Some(true), false));
+        // Only the far end spoke: the call you listened to is kept.
+        assert!(keep_meeting(48_000, Some(false), true));
+        // A stop that could not read the sink keeps the audio.
+        assert!(keep_meeting(48_000, None, false));
+    }
+
+    #[test]
+    fn digital_silence_is_not_sound() {
+        assert!(!audible(&[0.0; 480], SYSTEM_SOUND_RMS));
+        assert!(!audible(&[], SYSTEM_SOUND_RMS));
+        assert!(audible(&[0.05; 480], SYSTEM_SOUND_RMS));
+    }
+
+    #[test]
+    fn a_sound_clock_starts_unheard_and_remembers_the_last_mark() {
+        let clock = SoundClock::new(Instant::now());
+        assert_eq!(clock.last_heard(), None);
+        clock.mark();
+        let heard = clock.last_heard().expect("marked");
+        assert!(heard <= Instant::now());
     }
 
     /* ---- the two tracks' alignment ------------------------------------------ */

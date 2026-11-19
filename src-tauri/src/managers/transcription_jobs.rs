@@ -351,7 +351,17 @@ impl TranscriptionJobManager {
         if let Some(map) = &speech_map {
             map.restore(&mut segments);
         }
-        if text.is_empty() {
+        // A meeting whose mic stayed quiet can still hold the far end on its
+        // system track (a call you only listened to): the stop kept it for
+        // that, so the system pass below decides. Anything else without
+        // speech has nothing to save.
+        let system_track = if is_meeting {
+            entry.metadata.as_ref().and_then(|m| m.system_audio.clone())
+        } else {
+            None
+        };
+        let mic_silent = text.is_empty();
+        if mic_silent && system_track.is_none() {
             return Err(anyhow!("Recording contains no speech"));
         }
         if cancelled.load(Ordering::Acquire) {
@@ -387,15 +397,19 @@ impl TranscriptionJobManager {
         // that captured none (the setting off, macOS < 14.4, a refused tap)
         // has nothing here, which is not an error: the mic track stands
         // exactly as it was.
-        if entry.source == Some(crate::managers::history::HistorySource::Meeting) {
-            if let Some(system) = entry.metadata.as_ref().and_then(|m| m.system_audio.clone()) {
-                if let Err(e) = self.transcribe_system_track(&hm, &tm, entry.id, &system, cancelled)
-                {
-                    warn!(
-                        "Entry {}'s system audio track was not transcribed: {}",
-                        entry.id, e
-                    );
-                }
+        if let Some(system) = &system_track {
+            if let Err(e) = self.transcribe_system_track(&hm, &tm, entry.id, system, cancelled) {
+                warn!(
+                    "Entry {}'s system audio track was not transcribed: {}",
+                    entry.id, e
+                );
+            }
+        }
+        if mic_silent && !cancelled.load(Ordering::Acquire) {
+            let merged = tauri::async_runtime::block_on(hm.get_entry_by_id(entry.id))?
+                .is_some_and(|current| !current.transcription_text.trim().is_empty());
+            if !merged {
+                return Err(anyhow!("Recording contains no speech"));
             }
         }
         // A finished meeting is done with its raw audio: the recording is
