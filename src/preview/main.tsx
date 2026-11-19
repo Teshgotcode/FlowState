@@ -69,6 +69,37 @@ const MEETINGS = [
   { hoursAgo: 62.0, text: "Solan - sprintplanlegging. Delte opp sprinten i tre: kundeintervjuer, prototype og en kortere presentasjon til linjeforeningen." },
 ];
 
+// The DNB call as a two-track meeting: the mic is the user, the system
+// audio the bank's side.
+const CALL_SEGMENTS: NonNullable<
+  NonNullable<HistoryEntry["metadata"]>["segments"]
+> = [
+  {
+    t0_ms: 0,
+    t1_ms: 4200,
+    text: "Hvordan bygger svindlerne tillit?",
+    track: "mic",
+  },
+  {
+    t0_ms: 4600,
+    t1_ms: 11800,
+    text: "De ringer flere ganger over noen uker før de ber om noe.",
+    track: "system",
+  },
+  {
+    t0_ms: 12100,
+    t1_ms: 15400,
+    text: "Og hva ser dere tidlig nok?",
+    track: "mic",
+  },
+  {
+    t0_ms: 15900,
+    t1_ms: 22300,
+    text: "Nye mottakere og et uvanlig beløp samme dag som en innkommende samtale.",
+    track: "system",
+  },
+];
+
 const entries: HistoryEntry[] = ROWS.map((row) => {
   const timestamp = now - row.minutesAgo * MINUTE;
   // A plausible speaking time, ~150 words a minute, so the speed card has a
@@ -112,7 +143,15 @@ entries.push(
       language: "no",
       language_source: "detected" as const,
       source: "meeting" as const,
-      metadata: { duration_secs: 1500 + index * 240 },
+      metadata:
+        index === 1
+          ? {
+              duration_secs: 1500 + index * 240,
+              // A two-track call, so the transcript's You/Them chips show.
+              system_audio: { file_name: "mote-system.wav", offset_ms: 180 },
+              segments: CALL_SEGMENTS,
+            }
+          : { duration_secs: 1500 + index * 240 },
     };
   }),
 );

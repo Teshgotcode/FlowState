@@ -20,7 +20,8 @@ use crate::actions::process_transcription_output;
 use crate::audio_toolkit::{decode_audio_file, read_wav_samples, save_wav_file};
 use crate::managers::history::{HistoryEntry, HistoryManager};
 use crate::managers::transcription::{
-    panic_payload_message, ChunkControl, TranscriptSegment, Transcription, TranscriptionManager,
+    panic_payload_message, ChunkControl, SegmentTrack, TranscriptSegment, Transcription,
+    TranscriptionManager,
 };
 
 /// How often a waiting chunk checks whether dictation has finished.
@@ -503,7 +504,8 @@ impl TranscriptionJobManager {
 /// segment (with its diarized speakers) reads before the system's. A mic
 /// take without timed segments keeps its transcript: rebuilding the text
 /// from the segments alone would replace it with the system track's words
-/// alone (J1), so its text is kept and the system text appended.
+/// alone (J1), so its text is kept and the system text appended. The text
+/// stays unlabeled: the refine pass and search read it as plain words.
 fn merge_transcripts(
     mic_segments: Vec<TranscriptSegment>,
     mut system_segments: Vec<TranscriptSegment>,
@@ -511,7 +513,17 @@ fn merge_transcripts(
     system_text: &str,
 ) -> (String, Vec<TranscriptSegment>) {
     let mic_had_segments = !mic_segments.is_empty();
+    // Two tracks are being merged, so every segment says which one it came
+    // from: the note, the ask and the window label them You and Them. A
+    // meeting whose system track stayed silent never gets here, and its
+    // segments stay unlabeled.
     let mut merged = mic_segments;
+    for segment in &mut merged {
+        segment.track = Some(SegmentTrack::Mic);
+    }
+    for segment in &mut system_segments {
+        segment.track = Some(SegmentTrack::System);
+    }
     merged.append(&mut system_segments);
     merged.sort_by_key(|segment| segment.t0_ms);
     let text = if mic_had_segments {
@@ -586,6 +598,7 @@ mod tests {
             t1_ms: t0_ms + 100,
             text: text.to_string(),
             speaker_id: None,
+            track: None,
         }
     }
 
@@ -601,6 +614,18 @@ mod tests {
         );
         assert_eq!(text, "the mic heard this system says hello");
         assert_eq!(merged.len(), 2);
+    }
+
+    #[test]
+    fn merged_segments_say_which_track_they_came_from_and_the_text_stays_plain() {
+        let mut mic = segment(0, "hei");
+        mic.speaker_id = Some(1);
+        let (text, merged) =
+            merge_transcripts(vec![mic], vec![segment(500, "hallo")], "hei", "hallo");
+        assert_eq!(text, "hei hallo");
+        assert_eq!(merged[0].track, Some(SegmentTrack::Mic));
+        assert_eq!(merged[0].speaker_id, Some(1), "the mic keeps its speaker");
+        assert_eq!(merged[1].track, Some(SegmentTrack::System));
     }
 
     #[test]

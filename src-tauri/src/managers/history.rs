@@ -1695,6 +1695,7 @@ mod tests {
                 t1_ms: 1500,
                 text: "Hei der.".to_string(),
                 speaker_id: None,
+                track: None,
             }]),
             meeting_note: None,
             speaker_names: None,

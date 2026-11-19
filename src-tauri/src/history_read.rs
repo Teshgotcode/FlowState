@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 
+use crate::managers::speaker_labels::labels_for;
+use crate::managers::transcription::SegmentTrack;
+
 /// The fields `list_meetings` and `get_meeting` read from every meeting row.
 const MEETING_COLUMNS: &str = "id, title, timestamp, saved, language, metadata";
 
@@ -73,11 +76,22 @@ pub struct Meeting {
 }
 
 /// One timed piece of a transcript, on the recording's timeline.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TranscriptSegment {
     pub start_ms: i64,
     pub end_ms: i64,
     pub text: String,
+    /// Who spoke, as the app labels it: the name the user gave the voice,
+    /// "You" (the microphone) or "Them" (the call's far end) in a two-track
+    /// meeting, or the diarized number ("S2"). Absent when unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
+    /// The diarized speaker number, 1-based.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker_id: Option<u8>,
+    /// "mic" or "system" in a two-track meeting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track: Option<String>,
 }
 
 /// The verbatim transcript of any history entry (meeting or dictation).
@@ -125,6 +139,8 @@ struct EntryMetadata {
     segments: Option<Vec<RawSegment>>,
     #[serde(default)]
     meeting_note: Option<RawNote>,
+    #[serde(default)]
+    speaker_names: Option<Vec<Option<String>>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -132,6 +148,12 @@ struct RawSegment {
     t0_ms: i64,
     t1_ms: i64,
     text: String,
+    #[serde(default)]
+    speaker_id: Option<u8>,
+    /// Read as text, so a track this reader does not know yet cannot fail
+    /// the whole metadata parse.
+    #[serde(default)]
+    track: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -150,13 +172,37 @@ struct RawNote {
     generated_at: i64,
 }
 
-impl RawSegment {
-    fn into_segment(self) -> TranscriptSegment {
-        TranscriptSegment {
-            start_ms: self.t0_ms,
-            end_ms: self.t1_ms,
-            text: self.text,
-        }
+impl EntryMetadata {
+    /// The stored segments with their speakers, labeled exactly as the
+    /// app's note and ask label them.
+    fn take_segments(&mut self) -> Option<Vec<TranscriptSegment>> {
+        let segments = self.segments.take()?;
+        let keys: Vec<_> = segments
+            .iter()
+            .map(|segment| {
+                let track = match segment.track.as_deref() {
+                    Some("mic") => Some(SegmentTrack::Mic),
+                    Some("system") => Some(SegmentTrack::System),
+                    _ => None,
+                };
+                (track, segment.speaker_id)
+            })
+            .collect();
+        let labels = labels_for(&keys, self.speaker_names.as_deref());
+        Some(
+            segments
+                .into_iter()
+                .zip(labels)
+                .map(|(segment, speaker)| TranscriptSegment {
+                    start_ms: segment.t0_ms,
+                    end_ms: segment.t1_ms,
+                    text: segment.text,
+                    speaker,
+                    speaker_id: segment.speaker_id,
+                    track: segment.track,
+                })
+                .collect(),
+        )
     }
 }
 
@@ -338,7 +384,8 @@ impl HistoryDb {
 
         let mut rows = stmt
             .query_map([id], |row| {
-                let metadata = parse_metadata(row.get("metadata")?);
+                let mut metadata = parse_metadata(row.get("metadata")?);
+                let segments = metadata.take_segments();
                 Ok(Meeting {
                     id: row.get("id")?,
                     title: row.get("title")?,
@@ -349,9 +396,7 @@ impl HistoryDb {
                     saved: row.get("saved")?,
                     transcript: row.get("transcription_text")?,
                     note: metadata.meeting_note.map(RawNote::into_note),
-                    segments: metadata.segments.map(|segments| {
-                        segments.into_iter().map(RawSegment::into_segment).collect()
-                    }),
+                    segments,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -377,7 +422,8 @@ impl HistoryDb {
 
         let mut rows = stmt
             .query_map([id], |row| {
-                let metadata = parse_metadata(row.get("metadata")?);
+                let mut metadata = parse_metadata(row.get("metadata")?);
+                let segments = metadata.take_segments();
                 Ok(Transcript {
                     id: row.get("id")?,
                     title: row.get("title")?,
@@ -385,9 +431,7 @@ impl HistoryDb {
                     date: iso_date(row.get("timestamp")?),
                     source: source_name(row.get("source")?),
                     text: row.get("transcription_text")?,
-                    segments: metadata.segments.map(|segments| {
-                        segments.into_iter().map(RawSegment::into_segment).collect()
-                    }),
+                    segments,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -452,5 +496,46 @@ impl HistoryDb {
             .map_err(|e| e.to_string())?;
 
         Ok(SearchResults { total, hits })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn segments_come_back_with_their_speakers() {
+        let json = r#"{"segments":[
+            {"t0_ms":0,"t1_ms":900,"text":"Hei.","track":"mic"},
+            {"t0_ms":900,"t1_ms":1800,"text":"Hallo.","track":"system"},
+            {"t0_ms":1800,"t1_ms":2700,"text":"Gammel.","speaker_id":2}
+        ],"speaker_names":[null,"Kari"]}"#;
+        let segments = parse_metadata(Some(json.to_string()))
+            .take_segments()
+            .expect("the segments are read");
+        let speakers: Vec<_> = segments.iter().map(|s| s.speaker.as_deref()).collect();
+        assert_eq!(speakers, vec![Some("You"), Some("Them"), Some("Kari")]);
+        assert_eq!(segments[1].track.as_deref(), Some("system"));
+        assert_eq!(segments[2].speaker_id, Some(2));
+    }
+
+    #[test]
+    fn old_segments_without_speakers_read_as_before() {
+        let json = r#"{"segments":[{"t0_ms":0,"t1_ms":900,"text":"Hei."}]}"#;
+        let segments = parse_metadata(Some(json.to_string())).take_segments();
+        assert_eq!(
+            segments,
+            Some(vec![TranscriptSegment {
+                start_ms: 0,
+                end_ms: 900,
+                text: "Hei.".to_string(),
+                speaker: None,
+                speaker_id: None,
+                track: None,
+            }])
+        );
+        // Serialized, an unlabeled segment has exactly its old three fields.
+        let value = serde_json::to_value(&segments.unwrap()[0]).unwrap();
+        assert_eq!(value.as_object().unwrap().len(), 3);
     }
 }

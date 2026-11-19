@@ -930,6 +930,8 @@
       "speakers": "Sprecher",
       "speakerNamePlaceholder": "Name von {{id}}",
       "speakersNone": "Keine Sprecher in diesem Transkript.",
+      "trackYou": "Du",
+      "trackThem": "Andere",
       "speakersFind": "Sprecher finden",
       "speakersFinding": "Sprecher werden gesucht…",
       "speakersFindFailed": "Sprecher konnten nicht gefunden werden.",

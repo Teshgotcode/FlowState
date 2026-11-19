@@ -21,6 +21,8 @@
 use crate::actions::{complete_unless_cancelled, first_json_object};
 use crate::llm_client;
 use crate::managers::history::{HistoryEntry, HistoryManager, HistorySource};
+use crate::managers::speaker_labels;
+use crate::managers::transcription::TranscriptSegment;
 use crate::settings::{get_settings, AppSettings, PostProcessApiFormat, PostProcessProvider};
 use anyhow::{anyhow, Result};
 use log::{error, info};
@@ -340,19 +342,93 @@ pub(crate) fn pack_chunks(pieces: &[String], target: usize) -> Vec<String> {
     chunks
 }
 
+/// The transcript the model reads: its ordered pieces, and whether they
+/// carry speaker labels (which adds the label rules to the prompts).
+struct TranscriptPieces {
+    pieces: Vec<String>,
+    labeled: bool,
+}
+
 /// The transcript's ordered pieces: the timed segments when the model
 /// produced them, else the plain transcription cut into sentences. Old
-/// meetings without segments still get a note.
-fn transcript_pieces(entry: &HistoryEntry) -> Vec<String> {
-    if let Some(segments) = entry.metadata.as_ref().and_then(|m| m.segments.as_ref()) {
-        if !segments.is_empty() {
-            return segments
-                .iter()
-                .map(|segment| segment.text.clone())
-                .collect();
+/// meetings without segments still get a note. When the segments know who
+/// spoke (a two-track meeting's You/Them, a diarized or imported meeting's
+/// names and numbers), consecutive lines of one speaker become one labeled
+/// turn; without any label the pieces are the segments exactly as before.
+fn transcript_pieces(entry: &HistoryEntry) -> TranscriptPieces {
+    let metadata = entry.metadata.as_ref();
+    if let Some(segments) = metadata.and_then(|m| m.segments.as_ref()) {
+        // A far end without the mic side: the user's words are only in the
+        // text, so the text it is, unlabeled, rather than half a meeting.
+        if !segments.is_empty() && !speaker_labels::mic_side_missing(segments) {
+            let names = metadata.and_then(|m| m.speaker_names.as_deref());
+            let labels = speaker_labels::segment_labels(segments, names);
+            if labels.iter().any(Option::is_some) {
+                return TranscriptPieces {
+                    pieces: labeled_turns(segments, &labels, CHUNK_TARGET_CHARS),
+                    labeled: true,
+                };
+            }
+            return TranscriptPieces {
+                pieces: segments
+                    .iter()
+                    .map(|segment| segment.text.clone())
+                    .collect(),
+                labeled: false,
+            };
         }
     }
-    sentences(&entry.transcription_text)
+    TranscriptPieces {
+        pieces: sentences(&entry.transcription_text),
+        labeled: false,
+    }
+}
+
+/// Consecutive segments of one speaker as `Label: text` turns (a port of
+/// Yogurt's `transcriptText`, Frigade, MIT; NOTICE). A turn never grows past
+/// `max` characters: a longer one starts a new turn with the label repeated,
+/// so no chunk boundary can leave words without their speaker. Segments
+/// without a label become turns without a prefix.
+fn labeled_turns(
+    segments: &[TranscriptSegment],
+    labels: &[Option<String>],
+    max: usize,
+) -> Vec<String> {
+    let mut turns: Vec<String> = Vec::new();
+    // The open turn: its label and its text so far.
+    let mut open: Option<(Option<&str>, String)> = None;
+    let prefix = |label: Option<&str>| label.map(|label| format!("{label}: ")).unwrap_or_default();
+    let close = |turns: &mut Vec<String>, open: Option<(Option<&str>, String)>| {
+        if let Some((label, text)) = open {
+            turns.push(format!("{}{text}", prefix(label)));
+        }
+    };
+    for (segment, label) in segments.iter().zip(labels) {
+        let text = segment.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let label = label.as_deref();
+        let room = max.saturating_sub(prefix(label).chars().count()).max(1);
+        if let Some((open_label, open_text)) = open.as_mut() {
+            if *open_label == label && open_text.chars().count() + 1 + text.chars().count() <= room
+            {
+                open_text.push(' ');
+                open_text.push_str(text);
+                continue;
+            }
+        }
+        close(&mut turns, open.take());
+        if text.chars().count() > room {
+            for part in split_long_piece(text, room) {
+                turns.push(format!("{}{part}", prefix(label)));
+            }
+        } else {
+            open = Some((label, text.to_string()));
+        }
+    }
+    close(&mut turns, open);
+    turns
 }
 
 /* ---------- prompts and schema ------------------------------------------ */
@@ -423,6 +499,16 @@ fn note_json_schema() -> serde_json::Value {
 
 /// Instructions for extracting a partial note from one chunk.
 const EXTRACT_SYSTEM_PROMPT: &str = "You are a meeting assistant. You receive one part of a longer meeting transcript. Write a draft note for this part as JSON with the fields summary, sections, decisions, action_items and open_questions. summary is 2-3 short sentences about what this part covers. sections groups the part's substance by topic: each section has a short heading that names the subject (such as \"Pricing\" or \"Customers and market\", never \"Summary\" or \"Decisions\") and bullets with the concrete points under it — names, numbers, dates, status and what was said, one short sentence each. Two to six sections per part, and a point belongs to exactly one section. decisions lists each concrete decision that was made, one short sentence each. action_items lists each task someone must do after the meeting, as {\"task\": string, \"owner\": string}; owner is the name of the person responsible, exactly as the transcript mentions it, or an empty string when no name is mentioned. open_questions lists each question that was left open or needs a follow-up. Use only what the transcript says: never invent names, dates, numbers or tasks. Keep every item short. Write in the same language as the transcript.";
+
+/// How speaker labels read, appended to [`EXTRACT_SYSTEM_PROMPT`] only when
+/// the transcript carries them, so an unlabeled meeting's prompt stays
+/// byte-identical. Ports Yogurt's people rule (`"Them" is not a name`;
+/// Frigade, MIT; NOTICE) and keeps labels out of the owner field.
+const EXTRACT_LABEL_RULES: &str = "A line of the transcript may start with who spoke and a colon. \"You\" is the user who recorded the meeting, \"Them\" is everyone heard through the call, S1, S2 and so on are voices the recording told apart, and any other label is the name the user gave that voice. \"You\", \"Them\" and S1, S2 are labels, not names: never write one as a person's name or as an owner. \"Them\" can be several people. A task the user takes on gets an empty owner unless the transcript gives their name.";
+
+/// One sentence appended to [`MERGE_SYSTEM_PROMPT`] when the transcript was
+/// labeled, so a label that slipped into an owner is dropped at the merge.
+const MERGE_LABEL_RULE: &str = "\"You\", \"Them\" and speaker numbers such as S1 are labels, not names: an action item whose owner is one of them gets an empty owner.";
 
 /// Instructions for merging partial notes into one note.
 const MERGE_SYSTEM_PROMPT: &str = "You are a meeting assistant. You receive partial notes taken from consecutive parts of one meeting. Combine them into a single draft note as JSON with the fields summary, sections, decisions, action_items and open_questions. The summary is one paragraph of 3-5 short sentences that says what the meeting was about, who took part when the transcript names them, and where it landed. sections is the body: merge sections that cover the same topic under one heading, keep the headings short and about the subject, and keep every concrete point as a bullet — names, numbers, dates, prices and status. Drop a point that a later part contradicts. Merge duplicate and near-duplicate items into one. Keep the owner of an action item when a name is given. Drop nothing that matters. Write in the same language as the notes.";
@@ -591,21 +677,23 @@ async fn generate_note_fields(
     llm: &NoteLlm,
     chunks: &[String],
     notes: &str,
+    labeled: bool,
     cancelled: &AtomicBool,
 ) -> Result<NoteFields, NoteGenerationError> {
     let total = chunks.len();
     let notes = notes_block(notes);
-    // Without notes both prompts stay byte-identical to the notes-free ones.
-    let extract_system_prompt = if notes.is_empty() {
-        EXTRACT_SYSTEM_PROMPT.to_string()
-    } else {
-        format!("{EXTRACT_SYSTEM_PROMPT} {EXTRACT_NOTES_RULES}")
-    };
-    let merge_system_prompt = if notes.is_empty() {
-        MERGE_SYSTEM_PROMPT.to_string()
-    } else {
-        format!("{MERGE_SYSTEM_PROMPT} {MERGE_NOTES_RULE}")
-    };
+    // Without notes or labels both prompts stay byte-identical to the
+    // plain ones.
+    let mut extract_system_prompt = EXTRACT_SYSTEM_PROMPT.to_string();
+    let mut merge_system_prompt = MERGE_SYSTEM_PROMPT.to_string();
+    if labeled {
+        extract_system_prompt = format!("{extract_system_prompt} {EXTRACT_LABEL_RULES}");
+        merge_system_prompt = format!("{merge_system_prompt} {MERGE_LABEL_RULE}");
+    }
+    if !notes.is_empty() {
+        extract_system_prompt = format!("{extract_system_prompt} {EXTRACT_NOTES_RULES}");
+        merge_system_prompt = format!("{merge_system_prompt} {MERGE_NOTES_RULE}");
+    }
     let mut partials = Vec::with_capacity(total);
     for (index, chunk) in chunks.iter().enumerate() {
         let user_content = format!(
@@ -721,7 +809,7 @@ pub async fn generate_for_entry(app: &AppHandle, entry_id: i64) -> Result<Meetin
         });
     }
 
-    let pieces = transcript_pieces(&entry);
+    let TranscriptPieces { pieces, labeled } = transcript_pieces(&entry);
     let chunks = pack_chunks(&pieces, CHUNK_TARGET_CHARS);
     if chunks.is_empty() {
         return Ok(MeetingNoteOutcome::Failed {
@@ -748,7 +836,7 @@ pub async fn generate_for_entry(app: &AppHandle, entry_id: i64) -> Result<Meetin
         .as_ref()
         .and_then(|metadata| metadata.user_notes.as_deref())
         .unwrap_or("");
-    let result = generate_note_fields(&llm, &chunks, notes, &cancelled).await;
+    let result = generate_note_fields(&llm, &chunks, notes, labeled, &cancelled).await;
 
     let fields = match result {
         Ok(fields) => fields,
@@ -1076,7 +1164,7 @@ mod tests {
             "Vi bestemte at vi lanserer 1. mai. Kari sender rapporten. Hvem sender pressemeldingen?"
                 .to_string(),
         ];
-        let fields = generate_note_fields(&llm, &chunks, "", &cancelled)
+        let fields = generate_note_fields(&llm, &chunks, "", false, &cancelled)
             .await
             .expect("the run succeeds");
         assert_eq!(fields.summary, "Møtet avgjorde lanseringen.");
@@ -1122,6 +1210,7 @@ mod tests {
                 "Andre del av møtet.".to_string(),
             ],
             "",
+            false,
             &cancelled,
         )
         .await
@@ -1167,6 +1256,7 @@ mod tests {
                 "Andre del av møtet.".to_string(),
             ],
             notes,
+            false,
             &cancelled,
         )
         .await
@@ -1216,9 +1306,10 @@ mod tests {
             let llm = note_llm(&base_url);
             let cancelled = AtomicBool::new(false);
 
-            let fields = generate_note_fields(&llm, &["Møtet.".to_string()], notes, &cancelled)
-                .await
-                .expect("the run succeeds");
+            let fields =
+                generate_note_fields(&llm, &["Møtet.".to_string()], notes, false, &cancelled)
+                    .await
+                    .expect("the run succeeds");
             assert_eq!(fields.summary, "Møtet.");
 
             let requests = read_all(&seen).await;
@@ -1271,7 +1362,7 @@ mod tests {
         let llm = note_llm(&base_url);
         let cancelled = AtomicBool::new(false);
 
-        let fields = generate_note_fields(&llm, &["Møtet.".to_string()], "", &cancelled)
+        let fields = generate_note_fields(&llm, &["Møtet.".to_string()], "", false, &cancelled)
             .await
             .expect("the fallback run succeeds");
         assert_eq!(fields.summary, "Notatet.");
@@ -1297,7 +1388,7 @@ mod tests {
         // Port 1 on loopback is closed on every test machine.
         let llm = note_llm("http://127.0.0.1:1/v1");
         let cancelled = AtomicBool::new(false);
-        let error = generate_note_fields(&llm, &["Møtet.".to_string()], "", &cancelled)
+        let error = generate_note_fields(&llm, &["Møtet.".to_string()], "", false, &cancelled)
             .await
             .expect_err("the closed port fails");
         assert!(matches!(error, NoteGenerationError::Unreachable(_)));
@@ -1326,15 +1417,209 @@ mod tests {
         });
 
         let started = Instant::now();
-        let error =
-            generate_note_fields(&llm, &["Et veldig langt møte.".to_string()], "", &cancelled)
-                .await
-                .expect_err("the run is cancelled");
+        let error = generate_note_fields(
+            &llm,
+            &["Et veldig langt møte.".to_string()],
+            "",
+            false,
+            &cancelled,
+        )
+        .await
+        .expect_err("the run is cancelled");
         assert_eq!(error, NoteGenerationError::Cancelled);
         assert!(
             started.elapsed() < Duration::from_secs(5),
             "cancel stops the run promptly"
         );
         setter.join().unwrap();
+    }
+
+    /* ---- speaker labels: who said what reaches the prompt ----------------- */
+
+    use crate::managers::transcription::SegmentTrack;
+
+    fn seg(text: &str, track: Option<SegmentTrack>, speaker_id: Option<u8>) -> TranscriptSegment {
+        TranscriptSegment {
+            t0_ms: 0,
+            t1_ms: 1,
+            text: text.to_string(),
+            speaker_id,
+            track,
+        }
+    }
+
+    fn meeting(
+        segments: Vec<TranscriptSegment>,
+        names: Option<Vec<Option<String>>>,
+    ) -> HistoryEntry {
+        HistoryEntry {
+            id: 1,
+            file_name: "meeting.wav".to_string(),
+            timestamp: 1_735_689_600,
+            saved: false,
+            title: "Møte".to_string(),
+            transcription_text: "Hele teksten fra mikrofonen. Og fra samtalen.".to_string(),
+            post_processed_text: None,
+            post_process_prompt: None,
+            post_process_requested: false,
+            source_name: None,
+            language: None,
+            language_source: None,
+            source: Some(HistorySource::Meeting),
+            metadata: Some(crate::managers::history::HistoryMetadata {
+                duration_secs: Some(60),
+                user_notes: None,
+                meeting_app: None,
+                segments: Some(segments),
+                meeting_note: None,
+                speaker_names: names,
+                system_audio: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_two_track_meeting_reads_as_you_and_them_turns() {
+        use SegmentTrack::{Mic, System};
+        let entry = meeting(
+            vec![
+                seg("Hei.", Some(Mic), None),
+                seg("Er du der?", Some(Mic), None),
+                seg("Ja, her.", Some(System), None),
+                seg("Bra.", Some(Mic), None),
+            ],
+            None,
+        );
+        let TranscriptPieces { pieces, labeled } = transcript_pieces(&entry);
+        assert!(labeled);
+        assert_eq!(
+            pieces,
+            vec!["You: Hei. Er du der?", "Them: Ja, her.", "You: Bra."]
+        );
+    }
+
+    #[test]
+    fn a_diarized_meeting_reads_with_given_names_and_numbers() {
+        let entry = meeting(
+            vec![seg("Hei.", None, Some(1)), seg("Hallo.", None, Some(2))],
+            Some(vec![Some("Kari".to_string())]),
+        );
+        let TranscriptPieces { pieces, labeled } = transcript_pieces(&entry);
+        assert!(labeled);
+        assert_eq!(pieces, vec!["Kari: Hei.", "S2: Hallo."]);
+    }
+
+    #[test]
+    fn a_meeting_without_speakers_reads_exactly_as_before() {
+        let entry = meeting(
+            vec![seg("Hei.", None, None), seg("Hallo.", None, None)],
+            None,
+        );
+        let TranscriptPieces { pieces, labeled } = transcript_pieces(&entry);
+        assert!(!labeled);
+        assert_eq!(pieces, vec!["Hei.", "Hallo."]);
+    }
+
+    #[test]
+    fn a_far_end_without_the_mic_side_falls_back_to_the_whole_text() {
+        let entry = meeting(
+            vec![seg("Ja, her.", Some(SegmentTrack::System), None)],
+            None,
+        );
+        let TranscriptPieces { pieces, labeled } = transcript_pieces(&entry);
+        assert!(!labeled);
+        assert_eq!(
+            pieces,
+            vec!["Hele teksten fra mikrofonen.", "Og fra samtalen."]
+        );
+    }
+
+    #[test]
+    fn a_long_turn_repeats_its_label_on_every_piece() {
+        let segments: Vec<TranscriptSegment> = (0..10)
+            .map(|_| seg("Dette er en setning.", Some(SegmentTrack::Mic), None))
+            .collect();
+        let labels = vec![Some("You".to_string()); segments.len()];
+        let turns = labeled_turns(&segments, &labels, 50);
+        assert!(turns.len() > 1, "{turns:?}");
+        for turn in &turns {
+            assert!(turn.starts_with("You: "), "{turn}");
+            assert!(turn.chars().count() <= 50, "{turn}");
+        }
+        // Packed into chunks of the same budget, no piece is split, so every
+        // chunk line still starts with its speaker.
+        for chunk in pack_chunks(&turns, 50) {
+            assert!(
+                chunk.lines().all(|line| line.starts_with("You: ")),
+                "{chunk}"
+            );
+        }
+        // One segment longer than the budget is cut, each part labeled.
+        let long = vec![seg(
+            &"Ord og ord. ".repeat(10),
+            Some(SegmentTrack::System),
+            None,
+        )];
+        let parts = labeled_turns(&long, &[Some("Them".to_string())], 40);
+        assert!(parts.len() > 1);
+        assert!(
+            parts.iter().all(|part| part.starts_with("Them: ")),
+            "{parts:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_labeled_transcript_brings_the_label_rules_to_both_prompts() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let part = completion_body(
+            r#"{"summary":"Del.","decisions":[],"action_items":[],"open_questions":[]}"#,
+        );
+        let merged = completion_body(
+            r#"{"summary":"Møtet.","decisions":[],"action_items":[],"open_questions":[]}"#,
+        );
+        let base_url = serve_llm_answers(
+            vec![(200, part.clone()), (200, part), (200, merged)],
+            Arc::clone(&seen),
+        )
+        .await;
+        let llm = note_llm(&base_url);
+        let cancelled = AtomicBool::new(false);
+        generate_note_fields(
+            &llm,
+            &["You: Hei.".to_string(), "Them: Hallo.".to_string()],
+            "",
+            true,
+            &cancelled,
+        )
+        .await
+        .expect("the run succeeds");
+        let requests = read_all(&seen).await;
+        assert_eq!(requests.len(), 3);
+        for request in &requests[..2] {
+            assert!(request.contains("are labels, not names"), "{request}");
+            assert!(request.contains("You: Hei.") || request.contains("Them: Hallo."));
+        }
+        assert!(
+            requests[2].contains("gets an empty owner"),
+            "the merge drops label owners"
+        );
+
+        // Unlabeled, neither rule rides along.
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let answer = completion_body(
+            r#"{"summary":"Møtet.","decisions":[],"action_items":[],"open_questions":[]}"#,
+        );
+        let base_url = serve_llm_answers(vec![(200, answer)], Arc::clone(&seen)).await;
+        generate_note_fields(
+            &note_llm(&base_url),
+            &["Hei.".to_string()],
+            "",
+            false,
+            &cancelled,
+        )
+        .await
+        .expect("the run succeeds");
+        let requests = read_all(&seen).await;
+        assert!(!requests[0].contains("are labels, not names"));
     }
 }

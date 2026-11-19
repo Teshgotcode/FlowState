@@ -10,6 +10,7 @@ import {
   formatVttTimecode,
   sanitizeTitleStem,
   segmentLine,
+  segmentSpeakerLabel,
   suggestedExportFileName,
   transcriptText,
   wrapSubtitleText,
@@ -290,5 +291,66 @@ assert.ok(speakerSrt.includes("S2: Hei! Ola her."));
 const speakerVtt = buildVtt(meeting, names);
 assert.ok(speakerVtt.includes("Kari: Hei, Kari her."));
 assert.ok(speakerVtt.includes("S2: Hei! Ola her."));
+
+// A two-track meeting: the mic is "You", the system audio "Them", in the
+// language the caller passes; a name the user gave still wins.
+const tracked = (
+  t0Ms: number,
+  text: string,
+  track: "mic" | "system",
+  speakerId: number | null = null,
+): TranscriptSegment => ({
+  t0_ms: t0Ms,
+  t1_ms: t0Ms + 1000,
+  text,
+  speaker_id: speakerId,
+  track,
+});
+const call = [
+  tracked(0, "Hører du meg?", "mic"),
+  tracked(2000, "Ja.", "system"),
+];
+assert.equal(
+  transcriptText(call),
+  ["[00:00] You: Hører du meg?", "[00:02] Them: Ja."].join("\n"),
+);
+const norsk = { you: "Du", them: "Andre" };
+assert.equal(
+  transcriptText(call, null, norsk),
+  ["[00:00] Du: Hører du meg?", "[00:02] Andre: Ja."].join("\n"),
+);
+assert.ok(buildSrt(call, null, norsk).includes("Andre: Ja."));
+assert.ok(buildVtt(call, null, norsk).includes("Du: Hører du meg?"));
+assert.ok(
+  buildTranscriptMarkdown(call, {
+    title: "Samtale",
+    date: "i dag",
+    dateLabel: "Dato",
+    durationLabel: "Varighet",
+    trackLabels: norsk,
+  }).includes("[00:02] Andre: Ja."),
+);
+assert.equal(
+  segmentSpeakerLabel(tracked(0, "Hei.", "mic", 1), ["Tesh"]),
+  "Tesh",
+  "a given name beats the track",
+);
+assert.equal(
+  segmentSpeakerLabel(tracked(0, "Hei.", "system", 1), ["Tesh"]),
+  "Them",
+  "the far end is never the mic's speaker",
+);
+// Several voices on the mic: a room, so the numbers stay.
+const room = [
+  tracked(0, "Hei.", "mic", 1),
+  tracked(1000, "Hallo.", "mic", 2),
+  tracked(2000, "God dag.", "system"),
+];
+assert.equal(
+  transcriptText(room),
+  ["[00:00] S1: Hei.", "[00:01] S2: Hallo.", "[00:02] Them: God dag."].join(
+    "\n",
+  ),
+);
 
 console.log("transcriptExport: all assertions passed");

@@ -930,6 +930,8 @@
       "speakers": "Participantes",
       "speakerNamePlaceholder": "Nombre de {{id}}",
       "speakersNone": "No hay participantes en esta transcripción.",
+      "trackYou": "Tú",
+      "trackThem": "Otros",
       "speakersFind": "Buscar participantes",
       "speakersFinding": "Buscando participantes…",
       "speakersFindFailed": "No se pudieron encontrar los participantes.",

@@ -1258,6 +1258,22 @@ pub struct TranscriptSegment {
     /// on the machine, a failed run, or a plain dictation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speaker_id: Option<u8>,
+    /// Which of a meeting's two tracks the segment was heard on: the
+    /// microphone (the user, "You") or the system audio (the far end of a
+    /// call, "Them"). Set only once a system track's segments were merged
+    /// in; `None` for mic-only meetings, dictations and older entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<SegmentTrack>,
+}
+
+/// The track a meeting segment came from, when the meeting had two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum SegmentTrack {
+    /// The microphone: the user's side of the call.
+    Mic,
+    /// The system audio: what the machine played, the call's far end.
+    System,
 }
 
 /// One finished piece of a live transcript, ready for a window that shows the
@@ -1509,6 +1525,7 @@ pub(super) fn timed_segments(segments: &[transcribe_cpp::Segment]) -> Vec<Transc
             t1_ms: segment.t1_ms,
             text: segment.text.clone(),
             speaker_id: None,
+            track: None,
         })
         .collect()
 }
@@ -2749,6 +2766,7 @@ mod tests {
             t1_ms,
             text: text.to_string(),
             speaker_id: None,
+            track: None,
         }
     }
 

@@ -930,6 +930,8 @@
       "speakers": "Speakers",
       "speakerNamePlaceholder": "Name of {{id}}",
       "speakersNone": "No speakers in this transcript.",
+      "trackYou": "את/ה",
+      "trackThem": "האחרים",
       "speakersFind": "Find speakers",
       "speakersFinding": "Finding the speakers…",
       "speakersFindFailed": "Could not find the speakers.",

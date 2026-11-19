@@ -22,6 +22,7 @@ use crate::actions::{complete_unless_cancelled, first_json_object};
 use crate::llm_client;
 use crate::managers::history::{HistoryEntry, HistoryManager, HistorySource};
 use crate::managers::meeting_note::{pack_chunks, sentences, MeetingNoteFailure, NoteLlm};
+use crate::managers::speaker_labels;
 use crate::settings::get_settings;
 use anyhow::{anyhow, Result};
 use log::{debug, error, info};
@@ -55,12 +56,15 @@ const LIKE_BONUS: f32 = 1.0;
 
 /// One transcript part the model may cite. `id` is the 1-based number shown
 /// in the prompt; the timestamps are `None` for parts grouped out of a plain
-/// transcript with no timed segments.
+/// transcript with no timed segments. `label` is who spoke (You, Them, a
+/// name, S2), kept apart from `text`: only the prompt shows it, so it never
+/// skews the word ranking and never ends up in a quote.
 #[derive(Debug)]
 struct AskUnit {
     id: i64,
     t0_ms: Option<i64>,
     t1_ms: Option<i64>,
+    label: Option<String>,
     text: String,
 }
 
@@ -136,15 +140,21 @@ pub enum MeetingAskOutcome {
 /// has them, otherwise its text grouped to whole sentences. Empty when there
 /// is nothing to ask about.
 fn ask_units(entry: &HistoryEntry) -> Vec<AskUnit> {
-    if let Some(segments) = entry.metadata.as_ref().and_then(|m| m.segments.as_ref()) {
-        if !segments.is_empty() {
+    let metadata = entry.metadata.as_ref();
+    if let Some(segments) = metadata.and_then(|m| m.segments.as_ref()) {
+        // A far end without the mic side reads from the text, which has both.
+        if !segments.is_empty() && !speaker_labels::mic_side_missing(segments) {
+            let names = metadata.and_then(|m| m.speaker_names.as_deref());
+            let labels = speaker_labels::segment_labels(segments, names);
             return segments
                 .iter()
+                .zip(labels)
                 .enumerate()
-                .map(|(index, segment)| AskUnit {
+                .map(|(index, (segment, label))| AskUnit {
                     id: index as i64 + 1,
                     t0_ms: Some(segment.t0_ms),
                     t1_ms: Some(segment.t1_ms),
+                    label,
                     text: segment.text.clone(),
                 })
                 .collect();
@@ -157,6 +167,7 @@ fn ask_units(entry: &HistoryEntry) -> Vec<AskUnit> {
             id: index as i64 + 1,
             t0_ms: None,
             t1_ms: None,
+            label: None,
             text,
         })
         .collect()
@@ -319,6 +330,21 @@ fn ask_json_schema() -> serde_json::Value {
 /// Instructions for answering from the transcript parts.
 const ASK_SYSTEM_PROMPT: &str = "You are a meeting assistant. You receive one question and numbered parts of a meeting transcript. Answer the question using only what those parts say. If the parts do not answer the question, set \"found\" to false, leave \"quotes\" empty, and make \"answer\" one short sentence saying that the transcript does not say — never invent names, numbers, dates, decisions or facts. When the parts do answer it, set \"found\" to true, write the answer in the same language as the transcript in at most four short sentences, and list in \"quotes\" every part the answer builds on, as {\"segment\": number, \"text\": a short exact quote from that part}. The segment numbers are the ones in square brackets before each part.";
 
+/// Appended to [`ASK_SYSTEM_PROMPT`] when a part shown carries a speaker
+/// label, so an unlabeled meeting's prompt stays as it was. Ports Yogurt's
+/// people rule (Frigade, MIT; NOTICE).
+const ASK_LABEL_RULE: &str = "A part may start with who spoke and a colon: \"You\" is the user who recorded the meeting, \"Them\" is everyone heard through the call, S1, S2 and so on are voices the recording told apart, and any other label is the name the user gave that voice. \"You\", \"Them\" and S1, S2 are labels, not names: never answer with one as a person's name. Quote a part's words, not its label.";
+
+/// The system prompt for one ask: the label rule rides along only when a
+/// part it shows has a speaker.
+fn ask_system_prompt(context: &[&AskUnit]) -> String {
+    if context.iter().any(|unit| unit.label.is_some()) {
+        format!("{ASK_SYSTEM_PROMPT} {ASK_LABEL_RULE}")
+    } else {
+        ASK_SYSTEM_PROMPT.to_string()
+    }
+}
+
 /// Said in the prompt when retrieval picked parts out of a longer
 /// transcript, so the model knows more of it exists.
 const SELECTION_NOTE: &str =
@@ -340,7 +366,10 @@ fn build_user_content(question: &str, context: &[&AskUnit], selected: bool) -> S
     }
     content.push_str("Transcript parts:\n");
     for unit in context {
-        content.push_str(&format!("[{}] {}\n", unit.id, unit.text));
+        match &unit.label {
+            Some(label) => content.push_str(&format!("[{}] {label}: {}\n", unit.id, unit.text)),
+            None => content.push_str(&format!("[{}] {}\n", unit.id, unit.text)),
+        }
     }
     content
 }
@@ -472,12 +501,13 @@ async fn request_answer(
 ) -> Result<AskFields, AskError> {
     let is_cancelled = || cancelled.load(Ordering::Relaxed);
     let user_content = build_user_content(question, context, selected);
+    let system_prompt = ask_system_prompt(context);
     let call = llm_client::send_chat_completion_with_schema(
         &llm.provider,
         llm.api_key.clone(),
         &llm.model,
         user_content.clone(),
-        Some(ASK_SYSTEM_PROMPT.to_string()),
+        Some(system_prompt.clone()),
         Some(ask_json_schema()),
         llm.disable_reasoning,
     );
@@ -503,7 +533,7 @@ async fn request_answer(
             // The plain request has no system message: lead with the
             // instructions instead of dropping them.
             let fallback_prompt =
-                format!("{ASK_SYSTEM_PROMPT}\n\n{user_content}\n\n{JSON_ONLY_INSTRUCTIONS}");
+                format!("{system_prompt}\n\n{user_content}\n\n{JSON_ONLY_INSTRUCTIONS}");
             let call = llm_client::send_chat_completion(
                 &llm.provider,
                 llm.api_key.clone(),
@@ -650,6 +680,7 @@ mod tests {
             id,
             t0_ms: Some(id * 1000),
             t1_ms: Some(id * 1000 + 900),
+            label: None,
             text: text.to_string(),
         }
     }
@@ -681,6 +712,7 @@ mod tests {
                             t1_ms: *t1,
                             text: text.to_string(),
                             speaker_id: None,
+                            track: None,
                         })
                         .collect(),
                 ),
@@ -766,6 +798,54 @@ mod tests {
         assert_eq!(units.len(), 1);
         assert_eq!(units[0].t0_ms, None);
         assert_eq!(units[0].text, "Første setning.\nAndre setning.");
+    }
+
+    #[test]
+    fn a_two_track_meetings_parts_carry_their_speaker_beside_the_text() {
+        use crate::managers::transcription::SegmentTrack;
+        let mut entry = entry_with(&[
+            (0, 1000, "Hvem tar budsjettet?"),
+            (1000, 2000, "Det gjør jeg."),
+        ]);
+        let segments = entry
+            .metadata
+            .as_mut()
+            .and_then(|m| m.segments.as_mut())
+            .unwrap();
+        segments[0].track = Some(SegmentTrack::System);
+        segments[1].track = Some(SegmentTrack::Mic);
+        let units = ask_units(&entry);
+        assert_eq!(units[0].label.as_deref(), Some("Them"));
+        assert_eq!(units[1].label.as_deref(), Some("You"));
+        // The label is not part of the text the ranking and the quotes use.
+        assert_eq!(units[1].text, "Det gjør jeg.");
+
+        let context: Vec<&AskUnit> = units.iter().collect();
+        let content = build_user_content("Hvem tar budsjettet?", &context, false);
+        assert!(
+            content.contains("[1] Them: Hvem tar budsjettet?"),
+            "{content}"
+        );
+        assert!(content.contains("[2] You: Det gjør jeg."), "{content}");
+        assert!(ask_system_prompt(&context).contains(ASK_LABEL_RULE));
+
+        let fields = AskFields {
+            found: true,
+            answer: "Du.".to_string(),
+            quotes: vec![AskQuoteFields {
+                segment: 2,
+                text: "You: Det gjør jeg.".to_string(),
+            }],
+        };
+        assert_eq!(verified_quotes(&fields, &context)[0].text, "Det gjør jeg.");
+    }
+
+    #[test]
+    fn an_unlabeled_meeting_keeps_the_plain_prompt() {
+        let units = ask_units(&entry_with(&[(0, 1000, "Hei.")]));
+        assert_eq!(units[0].label, None);
+        let context: Vec<&AskUnit> = units.iter().collect();
+        assert_eq!(ask_system_prompt(&context), ASK_SYSTEM_PROMPT);
     }
 
     #[test]

@@ -134,6 +134,7 @@ mod tests {
             t1_ms,
             text: String::new(),
             speaker_id: None,
+            track: None,
         }
     }
 

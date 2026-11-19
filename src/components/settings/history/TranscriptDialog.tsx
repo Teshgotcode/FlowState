@@ -3,7 +3,11 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { Check, Copy, FileDown, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { commands, type HistoryEntry } from "@/bindings";
+import {
+  commands,
+  type HistoryEntry,
+  type TranscriptSegment,
+} from "@/bindings";
 import { formatDateTime } from "@/utils/dateFormat";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -18,9 +22,11 @@ import {
   buildTranscriptMarkdown,
   buildVtt,
   formatSegmentTimestamp,
+  speakerLabeler,
   suggestedExportFileName,
   transcriptText,
   type SpeakerNames,
+  type TrackLabels,
   type TranscriptExportFormat,
 } from "./transcriptExport";
 
@@ -31,6 +37,16 @@ const SPEAKER_COLORS = ["#0d9488", "#7c3aed", "#db2777", "#ea580c"];
 
 const speakerColor = (id: number): string =>
   SPEAKER_COLORS[(id - 1) % SPEAKER_COLORS.length];
+
+/** A two-track meeting's far end ("Them") in slate, apart from every
+ * speaker color; the user's side takes S1's teal, the swatch that names it. */
+const THEM_COLOR = "#64748b";
+
+/** The chip color of one labeled segment. */
+const chipColor = (segment: TranscriptSegment): string => {
+  if (segment.track === "system") return THEM_COLOR;
+  return speakerColor(segment.speaker_id ?? 1);
+};
 
 /** The names a diarized meeting keeps until they are saved, indexed by
  * speaker number (S1 is index 0); gaps stay `null` so a later speaker can be
@@ -136,6 +152,7 @@ export const TranscriptDialog: React.FC<TranscriptDialogProps> = ({
     [segments],
   );
   const hasSpeakers = speakerIds.length > 0;
+  const hasTracks = segments.some((segment) => segment.track != null);
   const speakerCount = hasSpeakers ? speakerIds[speakerIds.length - 1] : 0;
   const storedNames: SpeakerNames = entry.metadata?.speaker_names;
 
@@ -158,10 +175,21 @@ export const TranscriptDialog: React.FC<TranscriptDialogProps> = ({
     };
   }, [entry.id, isMeeting]);
 
-  /** The label one segment's speaker shows: the name the user gave, or the
-   * speaker's own number ("S2"). */
-  const speakerLabel = (id: number): string =>
-    names[id - 1]?.trim() || `S${id}`;
+  // What a two-track meeting's sides are called, in the app's language.
+  const trackLabels: TrackLabels = useMemo(
+    () => ({
+      you: t("settings.history.trackYou"),
+      them: t("settings.history.trackThem"),
+    }),
+    [t],
+  );
+  /** The label one segment's speaker shows: the name the user gave, the
+   * track (You/Them) of a two-track meeting, or the speaker's own number
+   * ("S2"). Reads the names as typed, before the blur saves them. */
+  const speakerLabel = useMemo(
+    () => speakerLabeler(segments, names, trackLabels),
+    [segments, names, trackLabels],
+  );
 
   const saveNames = async () => {
     if (!speakerCount) return;
@@ -256,7 +284,7 @@ export const TranscriptDialog: React.FC<TranscriptDialogProps> = ({
 
   const handleCopy = async () => {
     const copiedOk = await copyToClipboard(
-      transcriptText(segments, storedNames),
+      transcriptText(segments, storedNames, trackLabels),
     );
     if (!copiedOk) {
       toast.error(t("settings.history.copyError"));
@@ -285,9 +313,9 @@ export const TranscriptDialog: React.FC<TranscriptDialogProps> = ({
       // keeps its header with the title and date.
       const contents =
         format === "srt"
-          ? buildSrt(segments, storedNames)
+          ? buildSrt(segments, storedNames, trackLabels)
           : format === "vtt"
-            ? buildVtt(segments, storedNames)
+            ? buildVtt(segments, storedNames, trackLabels)
             : buildTranscriptMarkdown(
                 segments,
                 {
@@ -296,6 +324,7 @@ export const TranscriptDialog: React.FC<TranscriptDialogProps> = ({
                   dateLabel: t("settings.history.date"),
                   durationLabel: t("settings.history.duration"),
                   durationSeconds,
+                  trackLabels,
                 },
                 storedNames,
               );
@@ -470,9 +499,13 @@ export const TranscriptDialog: React.FC<TranscriptDialogProps> = ({
             </>
           ) : (
             <>
-              <span className="text-xs text-ink-3">
-                {t("settings.history.speakersNone")}
-              </span>
+              {/* A two-track call already says who spoke (You/Them); "no
+                  speakers" would contradict its chips. */}
+              {!hasTracks && (
+                <span className="text-xs text-ink-3">
+                  {t("settings.history.speakersNone")}
+                </span>
+              )}
               <Button
                 variant="secondary"
                 size="sm"
@@ -539,15 +572,15 @@ export const TranscriptDialog: React.FC<TranscriptDialogProps> = ({
                 <span className="w-12 shrink-0 pt-0.5 text-xs font-semibold tabular-nums text-ink-3 select-none">
                   {formatSegmentTimestamp(segment.t0_ms)}
                 </span>
-                {segment.speaker_id != null && (
+                {speakerLabel(segment) && (
                   <span
                     className="mt-0.5 h-fit shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold"
                     style={{
-                      backgroundColor: `${speakerColor(segment.speaker_id)}22`,
-                      color: speakerColor(segment.speaker_id),
+                      backgroundColor: `${chipColor(segment)}22`,
+                      color: chipColor(segment),
                     }}
                   >
-                    {speakerLabel(segment.speaker_id)}
+                    {speakerLabel(segment)}
                   </span>
                 )}
                 <p className="min-w-0 text-sm break-words whitespace-pre-wrap text-text select-text">

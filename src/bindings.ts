@@ -2484,6 +2484,18 @@ uncovered_bindings: string[];
  */
 recorder_blocked: boolean }
 /**
+ * The track a meeting segment came from, when the meeting had two.
+ */
+export type SegmentTrack = 
+/**
+ * The microphone: the user's side of the call.
+ */
+"mic" | 
+/**
+ * The system audio: what the machine played, the call's far end.
+ */
+"system"
+/**
  * How the transcribe shortcut's key events drive a recording.
  */
 export type ShortcutActivation = 
@@ -2619,7 +2631,14 @@ text: string;
  * (shown as "S1"). `None` when the meeting was not diarized — no model
  * on the machine, a failed run, or a plain dictation.
  */
-speaker_id?: number | null }
+speaker_id?: number | null; 
+/**
+ * Which of a meeting's two tracks the segment was heard on: the
+ * microphone (the user, "You") or the system audio (the far end of a
+ * call, "Them"). Set only once a system track's segments were merged
+ * in; `None` for mic-only meetings, dictations and older entries.
+ */
+track?: SegmentTrack | null }
 /**
  * Emitted when a dictation finishes (not on cancel); onboarding uses it to measure speed.
  */

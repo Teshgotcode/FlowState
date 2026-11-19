@@ -9,6 +9,7 @@ pub mod meeting_note;
 pub mod meeting_refine;
 pub mod model;
 pub mod model_capabilities;
+pub mod speaker_labels;
 pub mod transcription;
 pub mod transcription_jobs;
 pub mod word_suggestions;

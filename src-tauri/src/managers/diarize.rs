@@ -15,7 +15,7 @@
 use crate::catalog::DIARIZE_MODEL;
 use crate::managers::history::{HistoryEntry, HistoryManager, HistorySource};
 use crate::managers::model::ModelManager;
-use crate::managers::transcription::TranscriptSegment;
+use crate::managers::transcription::{SegmentTrack, TranscriptSegment};
 use log::{debug, info, warn};
 use std::path::Path;
 use std::sync::Arc;
@@ -137,8 +137,28 @@ fn number_speakers(raw: Vec<transcribe_cpp::SpeakerSegment>) -> Vec<SpeakerTurn>
 /// segment's speaker, so a short segment on a turn boundary is not left
 /// unattributed for want of a millisecond.
 pub fn apply_speakers(segments: &mut [TranscriptSegment], turns: &[SpeakerTurn]) {
+    assign_speakers(segments.iter_mut(), turns);
+}
+
+/// [`apply_speakers`] for a meeting whose segments may already hold a
+/// merged far end: the turns come from the mic recording, so only the mic's
+/// segments get speakers, and the system track's keep none (their track
+/// labels them).
+pub fn apply_speakers_to_mic(segments: &mut [TranscriptSegment], turns: &[SpeakerTurn]) {
+    assign_speakers(
+        segments
+            .iter_mut()
+            .filter(|segment| segment.track != Some(SegmentTrack::System)),
+        turns,
+    );
+}
+
+fn assign_speakers<'a>(
+    segments: impl Iterator<Item = &'a mut TranscriptSegment>,
+    turns: &[SpeakerTurn],
+) {
     let mut last: Option<u8> = None;
-    for segment in segments.iter_mut() {
+    for segment in segments {
         let speaker = loudest_overlap(segment, turns).or(last);
         segment.speaker_id = speaker;
         last = speaker;
@@ -192,7 +212,7 @@ pub async fn diarize_entry(app: &AppHandle, entry_id: i64) -> Result<HistoryEntr
         .map_err(|e| format!("Failed to load the meeting's audio: {e}"))?;
     let turns = diarize_meeting(app, &samples)
         .ok_or_else(|| "The speaker model is not on this machine".to_string())?;
-    apply_speakers(&mut segments, &turns);
+    apply_speakers_to_mic(&mut segments, &turns);
     hm.save_diarized_segments(entry_id, segments)
         .map_err(|e| e.to_string())
 }
@@ -207,6 +227,7 @@ mod tests {
             t1_ms,
             text: text.to_string(),
             speaker_id: None,
+            track: None,
         }
     }
 
@@ -299,6 +320,23 @@ mod tests {
         let mut segments = vec![segment(2_000, 6_000, "delvis begge")];
         apply_speakers(&mut segments, &turns);
         assert_eq!(segments[0].speaker_id, Some(1));
+    }
+
+    #[test]
+    fn a_rediarized_two_track_meeting_gives_speakers_to_the_mic_only() {
+        let turns = vec![SpeakerTurn {
+            t0_ms: 0,
+            t1_ms: 10_000,
+            speaker_id: 1,
+        }];
+        let mut mic = segment(1_000, 3_000, "mikrofonen");
+        mic.track = Some(SegmentTrack::Mic);
+        let mut far = segment(2_000, 4_000, "den andre siden");
+        far.track = Some(SegmentTrack::System);
+        let mut segments = vec![mic, far];
+        apply_speakers_to_mic(&mut segments, &turns);
+        assert_eq!(segments[0].speaker_id, Some(1));
+        assert_eq!(segments[1].speaker_id, None);
     }
 
     #[test]

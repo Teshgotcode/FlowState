@@ -930,6 +930,8 @@
       "speakers": "Talare",
       "speakerNamePlaceholder": "Namn på {{id}}",
       "speakersNone": "Inga talare i den här transkriptionen.",
+      "trackYou": "Du",
+      "trackThem": "Andra",
       "speakersFind": "Hitta talare",
       "speakersFinding": "Hittar talarna…",
       "speakersFindFailed": "Kunde inte hitta talarna.",

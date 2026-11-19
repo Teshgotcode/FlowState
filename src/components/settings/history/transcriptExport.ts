@@ -15,26 +15,72 @@ export const formatSegmentTimestamp = (ms: number): string => {
  * nobody was named. */
 export type SpeakerNames = (string | null)[] | null | undefined;
 
-/** The label a segment's speaker shows in the window and the exports: the
- * name the user gave the speaker, or the speaker's own number ("S2"). `null`
- * when the segment carries no speaker. */
+/** What a two-track meeting's sides are called: the microphone (the user)
+ * and the system audio (everyone heard through the call). The window and
+ * the exports pass them localized; English is the fallback. */
+export interface TrackLabels {
+  you: string;
+  them: string;
+}
+
+export const ENGLISH_TRACK_LABELS: TrackLabels = { you: "You", them: "Them" };
+
+/** Whether diarization told several voices apart on the microphone track:
+ * then the mic is a room of people, not just the user, and its segments keep
+ * their speaker numbers instead of all reading "You". */
+export const micHasSeveralVoices = (segments: TranscriptSegment[]): boolean =>
+  new Set(
+    segments
+      .filter(
+        (segment) => segment.track === "mic" && segment.speaker_id != null,
+      )
+      .map((segment) => segment.speaker_id),
+  ).size > 1;
+
+/** The label a segment's speaker shows in the window and the exports, in
+ * the order the backend's note and ask use (`speaker_labels.rs`): the name
+ * the user gave the speaker, then the track ("You" for the microphone,
+ * "Them" for the system audio), then the speaker's own number ("S2").
+ * `null` when nothing is known about who spoke. */
 export const segmentSpeakerLabel = (
   segment: TranscriptSegment,
   names: SpeakerNames,
+  trackLabels: TrackLabels = ENGLISH_TRACK_LABELS,
+  severalMicVoices = false,
 ): string | null => {
   const id = segment.speaker_id;
-  if (id == null) return null;
-  return names?.[id - 1]?.trim() || `S${id}`;
+  const named = id != null ? names?.[id - 1]?.trim() : undefined;
+  const numbered = id != null ? `S${id}` : null;
+  switch (segment.track) {
+    case "system":
+      // The far end is never diarized: a stray number would be the mic's.
+      return trackLabels.them;
+    case "mic":
+      if (severalMicVoices) return named || numbered;
+      return named || trackLabels.you;
+    default:
+      return named || numbered;
+  }
+};
+
+/** The label of every segment of one transcript, as `segmentSpeakerLabel`
+ * gives it with the transcript's own mic rule. */
+export const speakerLabeler = (
+  segments: TranscriptSegment[],
+  names?: SpeakerNames,
+  trackLabels: TrackLabels = ENGLISH_TRACK_LABELS,
+): ((segment: TranscriptSegment) => string | null) => {
+  const several = micHasSeveralVoices(segments);
+  return (segment) => segmentSpeakerLabel(segment, names, trackLabels, several);
 };
 
 /** One segment as the export line the task asks for: `[mm:ss] text`, with
- * the speaker's label in front of the text when the meeting was
- * diarized. */
+ * the speaker's label in front of the text when it is known. */
 export const segmentLine = (
   segment: TranscriptSegment,
   names?: SpeakerNames,
+  label: string | null = segmentSpeakerLabel(segment, names),
 ): string => {
-  const label = segmentSpeakerLabel(segment, names);
   const stamp = formatSegmentTimestamp(segment.t0_ms);
   const text = segment.text.trim();
   return label ? `[${stamp}] ${label}: ${text}` : `[${stamp}] ${text}`;
@@ -44,14 +90,21 @@ export const segmentLine = (
 export const transcriptLines = (
   segments: TranscriptSegment[],
   names?: SpeakerNames,
-): string[] => segments.map((segment) => segmentLine(segment, names));
+  trackLabels?: TrackLabels,
+): string[] => {
+  const labelOf = speakerLabeler(segments, names, trackLabels);
+  return segments.map((segment) =>
+    segmentLine(segment, names, labelOf(segment)),
+  );
+};
 
 /** The whole transcript as plain lines — what "copy transcript" puts on the
  * clipboard and the body of the Markdown export. */
 export const transcriptText = (
   segments: TranscriptSegment[],
   names?: SpeakerNames,
-): string => transcriptLines(segments, names).join("\n");
+  trackLabels?: TrackLabels,
+): string => transcriptLines(segments, names, trackLabels).join("\n");
 
 /** Labels and header facts for the Markdown export; the caller passes them
  * localized (i18next) so the document reads in the app's language. */
@@ -63,6 +116,8 @@ export interface TranscriptMarkdownOptions {
   /** Seconds the recording ran, when the entry knows; `null`/absent omits
    * the duration line (old entries and dictations have none). */
   durationSeconds?: number | null;
+  /** What a two-track meeting's sides are called; English when absent. */
+  trackLabels?: TrackLabels;
 }
 
 /** The whole transcript as a Markdown document: a title heading, the date
@@ -82,7 +137,7 @@ export const buildTranscriptMarkdown = (
       `**${options.durationLabel}:** ${formatSegmentTimestamp(options.durationSeconds * 1000)}`,
     );
   }
-  lines.push("", ...transcriptLines(segments, names));
+  lines.push("", ...transcriptLines(segments, names, options.trackLabels));
   return `${lines.join("\n")}\n`;
 };
 
@@ -169,10 +224,12 @@ const cueEndMs = (segment: TranscriptSegment): number =>
 export const buildSrt = (
   segments: TranscriptSegment[],
   names?: SpeakerNames,
-): string =>
-  segments
+  trackLabels?: TrackLabels,
+): string => {
+  const labelOf = speakerLabeler(segments, names, trackLabels);
+  return segments
     .map((segment, index) => {
-      const label = segmentSpeakerLabel(segment, names);
+      const label = labelOf(segment);
       return [
         String(index + 1),
         `${formatSrtTimecode(segment.t0_ms)} --> ${formatSrtTimecode(cueEndMs(segment))}`,
@@ -181,6 +238,7 @@ export const buildSrt = (
       ].join("\n");
     })
     .join("\n");
+};
 
 /** The whole transcript as a WebVTT (.vtt) file: the `WEBVTT` header, then
  * cues like SRT but with dot-millisecond times and no numbering — the format
@@ -188,10 +246,12 @@ export const buildSrt = (
 export const buildVtt = (
   segments: TranscriptSegment[],
   names?: SpeakerNames,
-): string =>
-  `WEBVTT\n\n${segments
+  trackLabels?: TrackLabels,
+): string => {
+  const labelOf = speakerLabeler(segments, names, trackLabels);
+  return `WEBVTT\n\n${segments
     .map((segment) => {
-      const label = segmentSpeakerLabel(segment, names);
+      const label = labelOf(segment);
       return [
         `${formatVttTimecode(segment.t0_ms)} --> ${formatVttTimecode(cueEndMs(segment))}`,
         ...wrapSubtitleText(label ? `${label}: ${segment.text}` : segment.text),
@@ -199,6 +259,7 @@ export const buildVtt = (
       ].join("\n");
     })
     .join("\n")}`;
+};
 
 /** The entry's title as a filesystem-safe file-name stem: characters
  * Windows and macOS refuse are dropped, runs of whitespace collapse to one

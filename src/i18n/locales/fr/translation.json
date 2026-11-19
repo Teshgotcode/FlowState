@@ -930,6 +930,8 @@
       "speakers": "Intervenants",
       "speakerNamePlaceholder": "Nom de {{id}}",
       "speakersNone": "Aucun intervenant dans cette transcription.",
+      "trackYou": "Vous",
+      "trackThem": "Autres",
       "speakersFind": "Trouver les intervenants",
       "speakersFinding": "Recherche des intervenants…",
       "speakersFindFailed": "Impossible de trouver les intervenants.",
