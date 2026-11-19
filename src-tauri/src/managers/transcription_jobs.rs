@@ -332,6 +332,15 @@ impl TranscriptionJobManager {
             } else {
                 None
             };
+        // A meeting with a system track keeps the mic's loudness envelope
+        // (10 ms blocks, not the audio) for the echo check after both tracks
+        // are transcribed: the samples are moved into the transcriber below.
+        let mic_envelope = (is_meeting
+            && entry
+                .metadata
+                .as_ref()
+                .is_some_and(|m| m.system_audio.is_some()))
+        .then(|| crate::managers::meeting_echo::envelope(&samples));
         // A meeting's file keeps every frame (WP-0), silences included:
         // only its speech is decoded, and the segments go back onto the
         // recording's timeline below.
@@ -398,7 +407,9 @@ impl TranscriptionJobManager {
         // has nothing here, which is not an error: the mic track stands
         // exactly as it was.
         if let Some(system) = &system_track {
-            if let Err(e) = self.transcribe_system_track(&hm, &tm, entry.id, system, cancelled) {
+            if let Err(e) =
+                self.transcribe_system_track(&hm, &tm, entry.id, system, mic_envelope, cancelled)
+            {
                 warn!(
                     "Entry {}'s system audio track was not transcribed: {}",
                     entry.id, e
@@ -450,12 +461,16 @@ impl TranscriptionJobManager {
     /// stored with it (how late its capture began after the mic's), the mic's
     /// segments keep their speakers, and the two are sorted into one line by
     /// start time; the entry's text is rebuilt from the merged segments.
+    /// Before the merge, mic segments that are the far end's voice heard
+    /// through the speakers are dropped (`meeting_echo`), when both the two
+    /// tracks' envelopes and the words say so.
     fn transcribe_system_track(
         &self,
         hm: &Arc<HistoryManager>,
         tm: &Arc<TranscriptionManager>,
         entry_id: i64,
         system: &crate::managers::history::SystemAudioTrack,
+        mic_envelope: Option<Vec<f32>>,
         cancelled: &AtomicBool,
     ) -> Result<()> {
         let path = hm
@@ -467,6 +482,9 @@ impl TranscriptionJobManager {
         if samples.is_empty() {
             return Err(anyhow!("the system track has no audio"));
         }
+        let system_envelope = mic_envelope
+            .is_some()
+            .then(|| crate::managers::meeting_echo::envelope(&samples));
         // Like the mic track: decode the speech, keep the track's timeline.
         let (samples, speech_map) = tm.meeting_speech(samples);
         let control = Control {
@@ -501,11 +519,50 @@ impl TranscriptionJobManager {
         }
         let entry = tauri::async_runtime::block_on(hm.get_entry_by_id(entry_id))?
             .ok_or_else(|| anyhow!("History entry {} not found", entry_id))?;
-        let mic_segments = entry
+        let mut mic_segments = entry
             .metadata
             .as_ref()
             .and_then(|m| m.segments.clone())
             .unwrap_or_default();
+        // A mic without timed segments (J1) keeps its whole text in the
+        // merge; dropping lines by plain text alone is not safe, so it is
+        // not checked for echo.
+        if let (Some(mic_env), Some(sys_env)) = (mic_envelope, system_envelope) {
+            if !mic_segments.is_empty() {
+                let evidence = crate::managers::meeting_echo::EchoEvidence::analyze(
+                    mic_env,
+                    sys_env,
+                    system.offset_ms,
+                );
+                if cancelled.load(Ordering::Acquire) {
+                    return Ok(());
+                }
+                // shortcut: dropped lines are gone, not hidden for review;
+                // move to a hidden-and-reviewable model if users report
+                // false drops.
+                let (kept, report) = crate::managers::meeting_echo::remove_echo(
+                    mic_segments,
+                    &system_segments,
+                    &evidence,
+                );
+                info!(
+                    "Meeting {entry_id} echo check: {} of {} mic segments removed, \
+                     echo heard: {} ({}/{} windows), lag: {}",
+                    report.removed,
+                    report.examined,
+                    report.heard,
+                    report.correlated_windows,
+                    report.active_windows,
+                    report
+                        .lag_ms
+                        .map_or_else(|| "none".to_string(), |ms| format!("{ms} ms")),
+                );
+                mic_segments = kept;
+                if cancelled.load(Ordering::Acquire) {
+                    return Ok(());
+                }
+            }
+        }
         let (text, merged) =
             merge_transcripts(mic_segments, system_segments, &entry.transcription_text, &text);
         hm.save_merged_transcript(entry_id, text, merged)?;

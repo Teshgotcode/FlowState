@@ -5,6 +5,7 @@ pub mod gguf_meta;
 pub mod history;
 pub mod meeting;
 pub mod meeting_ask;
+pub mod meeting_echo;
 pub mod meeting_note;
 pub mod meeting_refine;
 pub mod model;

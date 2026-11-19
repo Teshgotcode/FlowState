@@ -50,6 +50,13 @@ Yogurt (MIT, https://github.com/FrigadeHQ/yogurt,
 app/src/main/notes/enhance.ts), Copyright (c) 2026 Frigade. Frigade's
 copyright notice and MIT license apply to that wording.
 
+The meeting echo check in src-tauri/src/managers/meeting_echo.rs ports
+Yogurt's echo detection (app/src/main/asr/echoDetect.ts: the 10 ms
+loudness envelopes, the 2 s correlation windows, the per-line audio
+verdict and their constants) and its word-overlap match (app/src/main/
+asr/echo.ts: the tokenizer, thresholds, filler and short-reply lists),
+Copyright (c) 2026 Frigade, under the same MIT license.
+
 NVIDIA Corporation
 -------------------
 Model:     diar_streaming_sortformer_4spk-v2.1
