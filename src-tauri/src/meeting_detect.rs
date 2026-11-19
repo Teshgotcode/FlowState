@@ -623,6 +623,15 @@ where
     loop {
         let now = Instant::now();
         let own = own_capture(&app);
+        // The probe calls AppKit and CoreAudio from this plain thread,
+        // which has no autorelease pool of its own: without one, whatever
+        // they autorelease would pile up for as long as the app runs.
+        #[cfg(target_os = "macos")]
+        let Probe {
+            source,
+            call_on_mic,
+        } = objc2::rc::autoreleasepool(|_| probe(own.meeting));
+        #[cfg(not(target_os = "macos"))]
         let Probe {
             source,
             call_on_mic,
