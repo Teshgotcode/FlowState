@@ -86,7 +86,9 @@ impl SpeechMap {
     pub fn restore(&self, segments: &mut [TranscriptSegment]) {
         for segment in segments {
             segment.t0_ms = self.restore_ms(segment.t0_ms, false);
-            segment.t1_ms = self.restore_ms(segment.t1_ms, true);
+            // A zero-length segment on a seam would otherwise end in the
+            // earlier run, before it starts in the later one.
+            segment.t1_ms = self.restore_ms(segment.t1_ms, true).max(segment.t0_ms);
         }
     }
 }
@@ -175,6 +177,15 @@ mod tests {
         let mut segments = vec![segment(0, 5)];
         map.restore(&mut segments);
         assert_eq!(segments, vec![segment(8, 13)]);
+    }
+
+    #[test]
+    fn a_zero_length_segment_on_a_seam_never_ends_before_it_starts() {
+        let recording = audio(10_000, &[(0, 1_000), (5_000, 6_000)]);
+        let (_, map) = keep_speech(&mut SignVad, &recording).unwrap();
+        let mut segments = vec![segment(1_000, 1_000)];
+        map.restore(&mut segments);
+        assert_eq!(segments, vec![segment(5_000, 5_000)]);
     }
 
     #[test]
