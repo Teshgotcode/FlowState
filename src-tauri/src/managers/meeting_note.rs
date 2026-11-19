@@ -13,6 +13,10 @@
 //! and [`NoteLlm::resolve`] refuses any endpoint that is not loopback, so
 //! the note can never leave the machine even if the provider list holds a
 //! cloud API.
+//!
+//! When the entry carries the user's scratchpad notes, they ride along on
+//! every extraction call as hints the model weaves in, never text it copies:
+//! an entry without notes produces exactly the prompt that came before them.
 
 use crate::actions::{complete_unless_cancelled, first_json_object};
 use crate::llm_client;
@@ -37,6 +41,11 @@ const CHUNK_TARGET_CHARS: usize = 3500;
 /// model's output budget while cutting the note tree quickly: a 90-minute
 /// meeting is roughly a dozen chunks, which folds to one note in two rounds.
 const MERGE_BATCH: usize = 5;
+
+/// Characters of the user's scratchpad notes one extraction call carries.
+/// The notes are hints, not a second transcript: a huge scratchpad must not
+/// crowd out the [`CHUNK_TARGET_CHARS`] chunks or the prompt around them.
+const NOTES_MAX_CHARS: usize = 2000;
 
 /// One action item from the meeting: what to do, and who owns it. The owner is
 /// the name the transcript itself mentions as responsible; an empty string
@@ -422,6 +431,42 @@ const MERGE_SYSTEM_PROMPT: &str = "You are a meeting assistant. You receive part
 /// note falls back to a plain request: the answer must still be pure JSON.
 const JSON_ONLY_INSTRUCTIONS: &str = "Respond with only a JSON object with exactly the keys \"summary\" (string), \"sections\" (array of {\"heading\": string, \"bullets\": array of strings}), \"decisions\" (array of strings), \"action_items\" (array of {\"task\": string, \"owner\": string}) and \"open_questions\" (array of strings). No other text.";
 
+/// How a `<notes>` block steers the extraction, appended to
+/// [`EXTRACT_SYSTEM_PROMPT`] only when the meeting has notes, so the
+/// notes-free prompt stays byte-identical to what it always was. The wording
+/// adapts Yogurt's steering rules (Frigade, MIT; NOTICE).
+const EXTRACT_NOTES_RULES: &str = "The transcript may be followed by a <notes> block: notes the user typed before or during the meeting, showing what they care about and flagged, and facts they know that may not have been said. The notes are hints for the note, never text to copy. What they flagged gets its own section or bullet. A fact they typed that the transcript lacks goes into the topic it belongs to. Write it all in your own words: never copy their lines, labels, headings or numbering, and never give their notes a section of their own. A plan-like item from their notes goes in only if the transcript shows it was asked or done. For this part, use only what the transcript and the notes say: never invent names, dates, numbers or tasks.";
+
+/// One sentence appended to [`MERGE_SYSTEM_PROMPT`] when the meeting has
+/// notes, so facts that came from them survive the merge.
+const MERGE_NOTES_RULE: &str = "The partial notes may carry facts from the user's own notes that the transcript never said; keep those facts in the merged note.";
+
+/// The user's scratchpad notes as they ride on every extraction call of a
+/// run: wrapped in a `<notes>` block after the transcript, or an empty
+/// string when there are none, so the prompt stays exactly the notes-free
+/// one. Whitespace-only notes count as none, and the text is capped at
+/// [`NOTES_MAX_CHARS`] characters so a huge scratchpad cannot crowd the
+/// chunks.
+fn notes_block(notes: &str) -> String {
+    let trimmed = notes.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.chars().count() > NOTES_MAX_CHARS {
+        info!(
+            "Scratchpad notes of {} characters cut to {NOTES_MAX_CHARS} for the note prompt",
+            trimmed.chars().count()
+        );
+    }
+    let capped: String = trimmed.chars().take(NOTES_MAX_CHARS).collect();
+    format!(
+        "\n\nUSER NOTES, typed before or during the meeting. They show what \
+         they care about and flagged, and facts they know that may not have \
+         been said. They are hints for writing the note, not text to copy:\n\n\
+         <notes>\n{capped}\n</notes>\n"
+    )
+}
+
 /* ---------- reading the model's answer ----------------------------------- */
 
 /// The four note fields, without the facts the entry keeps (model, time).
@@ -534,23 +579,38 @@ async fn request_note_fields(
 
 /// Build the note over the transcript's chunks: extract a partial note per
 /// chunk, then merge the partials in batches of [`MERGE_BATCH`] until one
-/// note remains. Stops with [`NoteGenerationError::Cancelled`] as soon as the
-/// cancel flag is set, between calls and inside one.
+/// note remains. The entry's scratchpad `notes`, when it has any, ride on
+/// every extraction call as a `<notes>` block, and the merge prompt is told
+/// to keep their facts. Stops with [`NoteGenerationError::Cancelled`] as
+/// soon as the cancel flag is set, between calls and inside one.
 async fn generate_note_fields(
     llm: &NoteLlm,
     chunks: &[String],
+    notes: &str,
     cancelled: &AtomicBool,
 ) -> Result<NoteFields, NoteGenerationError> {
     let total = chunks.len();
+    let notes = notes_block(notes);
+    // Without notes both prompts stay byte-identical to the notes-free ones.
+    let extract_system_prompt = if notes.is_empty() {
+        EXTRACT_SYSTEM_PROMPT.to_string()
+    } else {
+        format!("{EXTRACT_SYSTEM_PROMPT} {EXTRACT_NOTES_RULES}")
+    };
+    let merge_system_prompt = if notes.is_empty() {
+        MERGE_SYSTEM_PROMPT.to_string()
+    } else {
+        format!("{MERGE_SYSTEM_PROMPT} {MERGE_NOTES_RULE}")
+    };
     let mut partials = Vec::with_capacity(total);
     for (index, chunk) in chunks.iter().enumerate() {
         let user_content = format!(
-            "MEETING TRANSCRIPT (part {} of {}):\n\n{chunk}",
+            "MEETING TRANSCRIPT (part {} of {}):\n\n{chunk}{notes}",
             index + 1,
             total
         );
         partials
-            .push(request_note_fields(llm, EXTRACT_SYSTEM_PROMPT, user_content, cancelled).await?);
+            .push(request_note_fields(llm, &extract_system_prompt, user_content, cancelled).await?);
     }
 
     let mut level = partials;
@@ -563,7 +623,7 @@ async fn generate_note_fields(
                 batch.len()
             );
             merged.push(
-                request_note_fields(llm, MERGE_SYSTEM_PROMPT, user_content, cancelled).await?,
+                request_note_fields(llm, &merge_system_prompt, user_content, cancelled).await?,
             );
         }
         level = merged;
@@ -623,7 +683,8 @@ impl Drop for RunGuard {
 
 /// Generate the meeting note for a history entry: resolve the local LLM, read
 /// the entry's transcript, chunk it, run the extraction and merge, and save
-/// the note on the entry's metadata. The transcript is never modified, and
+/// the note on the entry's metadata. The user's scratchpad notes, when the
+/// entry has any, ride along as hints; the transcript is never modified, and
 /// nothing is saved unless a whole note came back.
 pub async fn generate_for_entry(app: &AppHandle, entry_id: i64) -> Result<MeetingNoteOutcome> {
     let settings = get_settings(app);
@@ -678,7 +739,12 @@ pub async fn generate_for_entry(app: &AppHandle, entry_id: i64) -> Result<Meetin
         chunks.len(),
         llm.model
     );
-    let result = generate_note_fields(&llm, &chunks, &cancelled).await;
+    let notes = entry
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.user_notes.as_deref())
+        .unwrap_or("");
+    let result = generate_note_fields(&llm, &chunks, notes, &cancelled).await;
 
     let fields = match result {
         Ok(fields) => fields,
@@ -812,6 +878,29 @@ mod tests {
         // No characters lost.
         let total: usize = chunks.iter().map(|c| c.chars().count()).sum();
         assert_eq!(total, 100);
+    }
+
+    /* ---- the scratchpad notes block ---- */
+
+    #[test]
+    fn whitespace_notes_make_no_block_and_long_notes_are_capped() {
+        assert_eq!(notes_block(""), "");
+        assert_eq!(notes_block("  \n\t "), "");
+        assert!(notes_block("Budsjett før fredag").contains("Budsjett før fredag"));
+
+        let long = format!("{}SENTINEL", "a".repeat(NOTES_MAX_CHARS + 10));
+        let block = notes_block(&long);
+        let inner = block
+            .split("<notes>\n")
+            .nth(1)
+            .and_then(|rest| rest.split("\n</notes>").next())
+            .expect("the block wraps the notes");
+        assert_eq!(
+            inner.chars().count(),
+            NOTES_MAX_CHARS,
+            "the notes stop at the cap"
+        );
+        assert!(!block.contains("SENTINEL"), "the cap drops the tail");
     }
 
     /* ---- reading the answer ---- */
@@ -983,7 +1072,7 @@ mod tests {
             "Vi bestemte at vi lanserer 1. mai. Kari sender rapporten. Hvem sender pressemeldingen?"
                 .to_string(),
         ];
-        let fields = generate_note_fields(&llm, &chunks, &cancelled)
+        let fields = generate_note_fields(&llm, &chunks, "", &cancelled)
             .await
             .expect("the run succeeds");
         assert_eq!(fields.summary, "Møtet avgjorde lanseringen.");
@@ -1028,6 +1117,7 @@ mod tests {
                 "Første del av møtet.".to_string(),
                 "Andre del av møtet.".to_string(),
             ],
+            "",
             &cancelled,
         )
         .await
@@ -1043,6 +1133,121 @@ mod tests {
             requests[2].contains("PARTIAL MEETING NOTES from 2 consecutive parts"),
             "the merge call carries both partial notes"
         );
+    }
+
+    #[tokio::test]
+    async fn notes_ride_every_chunk_and_tell_the_merge_to_keep_their_facts() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let first = completion_body(
+            r#"{"summary":"Første del.","decisions":[],"action_items":[],"open_questions":[]}"#,
+        );
+        let second = completion_body(
+            r#"{"summary":"Andre del.","decisions":[],"action_items":[],"open_questions":[]}"#,
+        );
+        let merged = completion_body(
+            r#"{"summary":"Møtet.","decisions":[],"action_items":[],"open_questions":[]}"#,
+        );
+        let base_url = serve_llm_answers(
+            vec![(200, first), (200, second), (200, merged)],
+            Arc::clone(&seen),
+        )
+        .await;
+        let llm = note_llm(&base_url);
+        let cancelled = AtomicBool::new(false);
+        let notes = "Kunden heter Fjord AS; sjekk prislista før fredag";
+
+        let fields = generate_note_fields(
+            &llm,
+            &[
+                "Første del av møtet.".to_string(),
+                "Andre del av møtet.".to_string(),
+            ],
+            notes,
+            &cancelled,
+        )
+        .await
+        .expect("the run succeeds");
+        assert_eq!(fields.summary, "Møtet.");
+
+        let requests = read_all(&seen).await;
+        assert_eq!(requests.len(), 3, "two extractions and one merge");
+        for (index, request) in requests.iter().enumerate().take(2) {
+            assert!(
+                request.contains(&format!("MEETING TRANSCRIPT (part {} of 2)", index + 1)),
+                "extract call {index} keeps its own chunk"
+            );
+            assert!(
+                request.contains("<notes>"),
+                "the notes ride extract call {index}"
+            );
+            assert!(
+                request.contains(notes),
+                "the notes text is in extract call {index}"
+            );
+            assert!(
+                request.contains("hints for the note, never text to copy"),
+                "the steering rules ride extract call {index}"
+            );
+        }
+        assert!(
+            requests[2].contains("keep those facts in the merged note"),
+            "the merge prompt is told to keep the notes' facts"
+        );
+        assert!(
+            !requests[2].contains("<notes>"),
+            "the notes block itself does not ride the merge call"
+        );
+    }
+
+    #[tokio::test]
+    async fn empty_and_whitespace_notes_leave_the_prompt_exactly_as_before() {
+        let answer = completion_body(
+            r#"{"summary":"Møtet.","decisions":[],"action_items":[],"open_questions":[]}"#,
+        );
+
+        let mut previous_body = String::new();
+        for notes in ["", "   \n\t  "] {
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let base_url = serve_llm_answers(vec![(200, answer.clone())], Arc::clone(&seen)).await;
+            let llm = note_llm(&base_url);
+            let cancelled = AtomicBool::new(false);
+
+            let fields = generate_note_fields(&llm, &["Møtet.".to_string()], notes, &cancelled)
+                .await
+                .expect("the run succeeds");
+            assert_eq!(fields.summary, "Møtet.");
+
+            let requests = read_all(&seen).await;
+            assert_eq!(requests.len(), 1);
+            let body = requests[0].clone();
+            assert!(
+                body.contains(r#"MEETING TRANSCRIPT (part 1 of 1):\n\nMøtet."#),
+                "the user content is exactly the notes-free one"
+            );
+            assert!(
+                !body.contains("<notes>"),
+                "no notes block appears without notes"
+            );
+            assert!(
+                !body.contains("never give their notes a section of its own"),
+                "the steering rules stay out without notes"
+            );
+            assert!(
+                body.contains("Use only what the transcript says"),
+                "the base extract prompt is untouched"
+            );
+            // The raw request carries the test server's ephemeral port in its
+            // Host header; the JSON body is the comparable part.
+            let json_body = body.split_once("\r\n\r\n").expect("headers and body").1;
+            if previous_body.is_empty() {
+                previous_body = json_body.to_string();
+            } else {
+                assert_eq!(
+                    previous_body, json_body,
+                    "whitespace notes change nothing over no notes"
+                );
+            }
+        }
     }
 
     #[tokio::test]
@@ -1062,7 +1267,7 @@ mod tests {
         let llm = note_llm(&base_url);
         let cancelled = AtomicBool::new(false);
 
-        let fields = generate_note_fields(&llm, &["Møtet.".to_string()], &cancelled)
+        let fields = generate_note_fields(&llm, &["Møtet.".to_string()], "", &cancelled)
             .await
             .expect("the fallback run succeeds");
         assert_eq!(fields.summary, "Notatet.");
@@ -1084,7 +1289,7 @@ mod tests {
         // Port 1 on loopback is closed on every test machine.
         let llm = note_llm("http://127.0.0.1:1/v1");
         let cancelled = AtomicBool::new(false);
-        let error = generate_note_fields(&llm, &["Møtet.".to_string()], &cancelled)
+        let error = generate_note_fields(&llm, &["Møtet.".to_string()], "", &cancelled)
             .await
             .expect_err("the closed port fails");
         assert!(matches!(error, NoteGenerationError::Unreachable(_)));
@@ -1113,9 +1318,10 @@ mod tests {
         });
 
         let started = Instant::now();
-        let error = generate_note_fields(&llm, &["Et veldig langt møte.".to_string()], &cancelled)
-            .await
-            .expect_err("the run is cancelled");
+        let error =
+            generate_note_fields(&llm, &["Et veldig langt møte.".to_string()], "", &cancelled)
+                .await
+                .expect_err("the run is cancelled");
         assert_eq!(error, NoteGenerationError::Cancelled);
         assert!(
             started.elapsed() < Duration::from_secs(5),

@@ -40,6 +40,14 @@ app's own process excluded from the tap — follows the design of anarlog
 the reference for how to read a CoreAudio tap from Rust. No anarlog code
 is included here; only the approach.
 
+Ported prompt text (Yogurt)
+---------------------------
+The scratchpad-notes hint block and its steering rules in
+src-tauri/src/managers/meeting_note.rs adapt prompt wording from Yogurt
+(MIT, https://github.com/FrigadeHQ/yogurt, app/src/main/notes/enhance.ts),
+Copyright (c) 2026 Frigade. Frigade's copyright notice and MIT license
+apply to that wording.
+
 NVIDIA Corporation
 -------------------
 Model:     diar_streaming_sortformer_4spk-v2.1
