@@ -1731,6 +1731,7 @@
     "detected": {
       "title": "Ser ut som et møte",
       "body": "En annen app bruker mikrofonen. Vil du ta opp?",
+      "bodyApp": "{{app}} bruker mikrofonen. Vil du ta opp?",
       "start": "Start notetaker",
       "dismiss": "Ikke nå"
     }

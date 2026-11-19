@@ -1731,6 +1731,7 @@
     "detected": {
       "title": "Looks like a meeting",
       "body": "Another app is using the microphone. Want to record it?",
+      "bodyApp": "{{app}} is using the microphone. Want to record it?",
       "start": "Start notetaker",
       "dismiss": "Not now"
     }

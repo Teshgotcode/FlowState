@@ -5,9 +5,13 @@ import { Mic, X } from "lucide-react";
 
 import { commands } from "@/bindings";
 
-/** The `meeting-detected` payload: the meeting's key, sent back on dismiss. */
+/**
+ * The `meeting-detected` payload: the meeting's key, sent back on dismiss,
+ * and the call app holding the microphone when the backend knows it.
+ */
 interface MeetingDetected {
   key: string;
+  app: string | null;
 }
 
 /**
@@ -48,7 +52,11 @@ export const MeetingDetectedBanner: React.FC = () => {
         <p className="text-[12.5px] font-[600] text-text">
           {t("meeting.detected.title")}
         </p>
-        <p className="text-[11.5px] text-ink-2">{t("meeting.detected.body")}</p>
+        <p className="text-[11.5px] text-ink-2">
+          {detected.app
+            ? t("meeting.detected.bodyApp", { app: detected.app })
+            : t("meeting.detected.body")}
+        </p>
       </div>
       <button
         type="button"

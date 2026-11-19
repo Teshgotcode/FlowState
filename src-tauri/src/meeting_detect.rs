@@ -1,13 +1,23 @@
-//! Notices that another app has the microphone open, which is what a meeting
+//! Notices that a call app has the microphone open, which is what a meeting
 //! looks like from the outside.
 //!
-//! macOS exposes this through CoreAudio: the default input device answers
-//! `kAudioDevicePropertyDeviceIsRunningSomewhere` while any process is
-//! recording from it. FlowState's own capture also sets it, so the watcher
-//! stays quiet while we are the ones recording.
+//! From macOS 14.2 CoreAudio lists its client processes, each with a bundle
+//! id and whether it is capturing input (`cidre::core_audio::Process`, the
+//! same objects Yogurt's mac helper reads). The watcher maps those bundle
+//! ids onto a table of call apps ported from Yogurt (`detect.ts`, MIT, see
+//! NOTICE) and offers to record only when one of them holds the mic, naming
+//! it in the prompt. A browser on the mic is a possible meeting (Meet,
+//! Teams or Zoom on the web) and is offered under its own name; nothing
+//! here reads its window title (an `osascript` read would raise an
+//! Automation dialog from a background poll).
 //!
-//! The probe is thin and unsafe; the decision to prompt is a pure function so
-//! it can be tested without audio hardware.
+//! On an older macOS, or when the list cannot be read, the watcher falls
+//! back to the device-wide check: the default input device answers
+//! `kAudioDevicePropertyDeviceIsRunningSomewhere` while any process records
+//! from it, with no app identity.
+//!
+//! The probes are thin; the decisions are pure functions so they can be
+//! tested without audio hardware.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -148,10 +158,202 @@ impl Dismissals {
 }
 
 /// The `meeting-detected` event's payload: which spell is offered (the key
-/// the dismissal sends back).
+/// the dismissal sends back) and the call app's name, when known.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Detected {
     pub key: String,
+    pub app: Option<String>,
+}
+
+/* ---------- call apps (ported from Yogurt's detect.ts) ---------------------- */
+
+/// An app that makes calls. Browsers count only as a possible meeting.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CallApp {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub browser: bool,
+}
+
+const fn app(id: &'static str, name: &'static str) -> CallApp {
+    CallApp {
+        id,
+        name,
+        browser: false,
+    }
+}
+
+const fn browser(id: &'static str, name: &'static str) -> CallApp {
+    CallApp {
+        id,
+        name,
+        browser: true,
+    }
+}
+
+/// Yogurt's `MAC_APPS`: bundle ids of the call apps and the browsers.
+const MAC_APPS: &[CallApp] = &[
+    app("us.zoom.xos", "Zoom"),
+    app("com.microsoft.teams", "Teams"),
+    app("com.microsoft.teams2", "Teams"),
+    app("com.cisco.webexmeetingsapp", "Webex"),
+    app("Cisco-Systems.Spark", "Webex"),
+    app("com.apple.FaceTime", "FaceTime"),
+    app("com.tinyspeck.slackmacgap", "Slack"),
+    app("com.hnc.Discord", "Discord"),
+    app("net.whatsapp.WhatsApp", "WhatsApp"),
+    app("WhatsApp", "WhatsApp"),
+    browser("com.google.Chrome", "Chrome"),
+    browser("company.thebrowser.Browser", "Arc"),
+    browser("com.apple.Safari", "Safari"),
+    browser("com.microsoft.edgemac", "Edge"),
+    browser("org.mozilla.firefox", "Firefox"),
+    browser("com.brave.Browser", "Brave"),
+];
+
+/// Yogurt's `MAC_HELPERS`: audio helpers whose bundle id is not a child of
+/// their app's, mapped to the app. A helper counts only while that app runs.
+const MAC_HELPERS: &[(&str, &str)] = &[
+    ("us.zoom.CptHost", "us.zoom.xos"),
+    ("com.apple.avconferenced", "com.apple.FaceTime"),
+    ("WhatsApp-Helper", "WhatsApp"),
+    ("org.mozilla.plugincontainer", "org.mozilla.firefox"),
+    ("com.apple.WebKit.WebContent", "com.apple.Safari"),
+    ("com.apple.WebKit.GPU", "com.apple.Safari"),
+];
+
+/// `id` is `base` or one of its children (`com.google.Chrome.helper`).
+fn is_or_child_of(id: &str, base: &str) -> bool {
+    id.strip_prefix(base)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+}
+
+/// The call app an audio process's bundle id belongs to, if any.
+pub fn call_app_of(bundle_id: &str) -> Option<&'static CallApp> {
+    let id = MAC_HELPERS
+        .iter()
+        .find(|(helper, _)| is_or_child_of(bundle_id, helper))
+        .map_or(bundle_id, |(_, owner)| owner);
+    MAC_APPS.iter().find(|app| is_or_child_of(id, app.id))
+}
+
+/// One process capturing from the microphone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MicHolder {
+    pub bundle_id: String,
+    pub pid: i32,
+}
+
+/// What holds the mic, as far as a meeting is concerned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    /// The spell key: `app:<bundle id>`, or [`BUSY_KEY`] without identity.
+    pub key: String,
+    /// The call app's name for the prompt, when known.
+    pub app: Option<String>,
+    /// The call app, when known.
+    pub call_app: Option<&'static CallApp>,
+}
+
+impl Source {
+    fn busy() -> Self {
+        Self {
+            key: BUSY_KEY.to_string(),
+            app: None,
+            call_app: None,
+        }
+    }
+}
+
+/// The call apps among the mic holders, dedicated call apps before
+/// browsers. A holder that is the app itself proves the app runs; a helper
+/// or child process counts only while `running(app id)` says its app does.
+pub fn call_apps_on_mic(
+    holders: &[MicHolder],
+    running: impl Fn(&str) -> bool,
+) -> Vec<&'static CallApp> {
+    let mut apps: Vec<&'static CallApp> = Vec::new();
+    for holder in holders {
+        let Some(app) = call_app_of(&holder.bundle_id) else {
+            continue;
+        };
+        if holder.bundle_id != app.id && !running(app.id) {
+            continue;
+        }
+        if !apps.contains(&app) {
+            apps.push(app);
+        }
+    }
+    apps.sort_by_key(|app| (app.browser, app.id));
+    apps
+}
+
+/// The meeting source this tick: the first call app on the mic. `None`
+/// means the process list was not available; the caller falls back to the
+/// device-wide busy check.
+pub fn source_of(apps: &[&'static CallApp]) -> Option<Source> {
+    apps.first().map(|app| Source {
+        key: format!("app:{}", app.id),
+        app: Some(app.name.to_string()),
+        call_app: Some(app),
+    })
+}
+
+/// The processes capturing from any input device right now, FlowState
+/// itself left out. `None` when this macOS has no process objects (before
+/// 14.2) or the list cannot be read.
+#[cfg(target_os = "macos")]
+pub fn mic_holders() -> Option<Vec<MicHolder>> {
+    let version = cidre::ns::ProcessInfo::current().os_version();
+    if version.major < 14 || (version.major == 14 && version.minor < 2) {
+        return None;
+    }
+    let own = std::process::id() as i32;
+    let processes = cidre::core_audio::Process::list().ok()?;
+    Some(
+        processes
+            .iter()
+            .filter(|process| process.is_running_input().unwrap_or(false))
+            .filter_map(|process| {
+                let pid = process.pid().ok()?;
+                if pid == own {
+                    return None;
+                }
+                let bundle_id = process.bundle_id().ok()?.to_string();
+                (!bundle_id.is_empty()).then_some(MicHolder { bundle_id, pid })
+            })
+            .collect(),
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn mic_holders() -> Option<Vec<MicHolder>> {
+    None
+}
+
+/// Whether an app with this bundle id is running (NSRunningApplication).
+#[cfg(target_os = "macos")]
+pub fn app_is_running(bundle_id: &str) -> bool {
+    use objc2_app_kit::NSRunningApplication;
+    use objc2_foundation::NSString;
+    let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(
+        bundle_id,
+    ));
+    apps.count() > 0
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn app_is_running(_bundle_id: &str) -> bool {
+    false
+}
+
+/// This tick's meeting source: a call app on the mic, or without the
+/// process list, any busy input device.
+fn probe_source() -> Option<Source> {
+    match mic_holders() {
+        Some(holders) => source_of(&call_apps_on_mic(&holders, app_is_running)),
+        None => input_device_is_busy().then(Source::busy),
+    }
 }
 
 /// Whether the default input device is in use by any process right now.
@@ -248,7 +450,8 @@ where
     let mut watch = Watch::default();
     loop {
         let now = Instant::now();
-        let spell = input_device_is_busy().then_some(BUSY_KEY);
+        let source = probe_source();
+        let spell = source.as_ref().map(|source| source.key.as_str());
         let own = own_capture(&app);
         let dismissed = spell.is_some_and(|key| {
             app.try_state::<Dismissals>()
@@ -257,8 +460,11 @@ where
         let next = step(&watch, spell, own, dismissed, now);
         apply(&mut watch, &next);
         if next == Step::Prompt {
-            if let Some(key) = watch.spell.clone() {
-                on_prompt(Detected { key });
+            if let Some(source) = source {
+                on_prompt(Detected {
+                    key: source.key,
+                    app: source.app,
+                });
             }
         }
         std::thread::sleep(POLL_INTERVAL);
@@ -306,6 +512,88 @@ mod tests {
         meeting: false,
         dictating: true,
     };
+
+    #[test]
+    fn the_process_list_answers_without_panicking() {
+        // The real CoreAudio list on this machine; no assertion on its
+        // contents, only that the probe is sound and leaves us out.
+        if let Some(holders) = mic_holders() {
+            let own = std::process::id() as i32;
+            assert!(holders.iter().all(|holder| holder.pid != own));
+        }
+    }
+
+    fn holder(bundle_id: &str) -> MicHolder {
+        MicHolder {
+            bundle_id: bundle_id.to_string(),
+            pid: 1,
+        }
+    }
+
+    #[test]
+    fn call_apps_are_known_by_bundle_id_and_child_ids() {
+        assert_eq!(call_app_of("us.zoom.xos").map(|a| a.name), Some("Zoom"));
+        assert_eq!(
+            call_app_of("com.microsoft.teams2").map(|a| a.name),
+            Some("Teams")
+        );
+        // A child process of a browser is that browser.
+        let chrome = call_app_of("com.google.Chrome.helper").expect("Chrome's helper");
+        assert_eq!(chrome.name, "Chrome");
+        assert!(chrome.browser);
+        // Helpers outside the app's id map through the table.
+        assert_eq!(
+            call_app_of("us.zoom.CptHost").map(|a| a.id),
+            Some("us.zoom.xos")
+        );
+        assert_eq!(
+            call_app_of("com.apple.WebKit.GPU").map(|a| a.id),
+            Some("com.apple.Safari")
+        );
+        // A prefix that is not a child is not the app.
+        assert_eq!(call_app_of("us.zoom.xosx"), None);
+        assert_eq!(call_app_of("com.apple.VoiceMemos"), None);
+    }
+
+    #[test]
+    fn only_a_call_app_on_the_mic_is_a_meeting() {
+        let nothing_runs = |_: &str| false;
+        // A voice memo or a dictation app holding the mic: no prompt.
+        let apps = call_apps_on_mic(&[holder("com.apple.VoiceMemos")], nothing_runs);
+        assert_eq!(source_of(&apps), None);
+        // Zoom itself proves it runs.
+        let apps = call_apps_on_mic(&[holder("us.zoom.xos")], nothing_runs);
+        let source = source_of(&apps).expect("Zoom is a meeting");
+        assert_eq!(source.key, "app:us.zoom.xos");
+        assert_eq!(source.app.as_deref(), Some("Zoom"));
+    }
+
+    #[test]
+    fn a_helper_counts_only_while_its_app_runs() {
+        let holders = [holder("com.apple.avconferenced")];
+        assert!(call_apps_on_mic(&holders, |_| false).is_empty());
+        let apps = call_apps_on_mic(&holders, |id| id == "com.apple.FaceTime");
+        assert_eq!(apps.first().map(|a| a.name), Some("FaceTime"));
+    }
+
+    #[test]
+    fn a_call_app_wins_over_a_browser() {
+        let holders = [
+            holder("com.google.Chrome.helper"),
+            holder("com.hnc.Discord"),
+        ];
+        let apps = call_apps_on_mic(&holders, |_| true);
+        assert_eq!(
+            apps.iter().map(|a| a.name).collect::<Vec<_>>(),
+            vec!["Discord", "Chrome"]
+        );
+        // A browser alone is a possible meeting, offered under its name.
+        let apps = call_apps_on_mic(&[holder("com.google.Chrome.helper")], |_| true);
+        assert_eq!(
+            source_of(&apps).and_then(|s| s.app).as_deref(),
+            Some("Chrome")
+        );
+    }
 
     #[test]
     fn a_short_blip_in_another_app_never_prompts() {
