@@ -500,7 +500,9 @@
       "retentionWarning": "Verwijderen is permanent en kan niet ongedaan worden gemaakt. Alles wordt alleen op dit apparaat opgeslagen - er wordt nooit iets ergens naartoe gestuurd.",
       "systemAudioTitle": "Systeemgeluid",
       "systemAudioDescription": "Vergaderingen nemen ook op wat de machine zelf afspeelt - de andere kant van een Zoom- of Teams-vergadering - als tweede spoor naast de microfoon, en voegt het op tijdstempel samen in de transcriptie. Alles wordt lokaal opgenomen, zonder toestemmingvenster, en niets verlaat dit apparaat.",
-      "systemAudioUnsupported": "Systeemgeluid vereist macOS 14.4 of nieuwer. Deze Mac neemt vergaderingen alleen met de microfoon op."
+      "systemAudioUnsupported": "Systeemgeluid vereist macOS 14.4 of nieuwer. Deze Mac neemt vergaderingen alleen met de microfoon op.",
+      "autoStopTitle": "Stoppen als het gesprek eindigt",
+      "autoStopDescription": "Een vergadering die een gesprek opnam, stopt vanzelf zodra de belapp de microfoon heeft losgelaten en het een minuut stil is geweest. Een opname zonder belapp, zoals een college, loopt door tot je hem stopt."
     },
     "models": {
       "title": "Modellen",

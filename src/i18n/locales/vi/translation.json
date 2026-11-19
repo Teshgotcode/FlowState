@@ -500,7 +500,9 @@
       "retentionWarning": "Việc xóa là vĩnh viễn và không thể hoàn tác. Mọi thứ chỉ được lưu trên thiết bị này - không bao giờ gửi đi đâu.",
       "systemAudioTitle": "Âm thanh hệ thống",
       "systemAudioDescription": "Cuộc họp còn ghi lại những gì máy tự phát - đầu bên kia của cuộc gọi Zoom hay Teams - thành rãnh thứ hai cạnh micro, rồi trộn vào bản ghi chép theo mốc thời gian. Tất cả được ghi cục bộ, không có hộp thoại cấp quyền, và không gì rời khỏi máy này.",
-      "systemAudioUnsupported": "Âm thanh hệ thống cần macOS 14.4 trở lên. Máy Mac này chỉ ghi cuộc họp bằng micro."
+      "systemAudioUnsupported": "Âm thanh hệ thống cần macOS 14.4 trở lên. Máy Mac này chỉ ghi cuộc họp bằng micro.",
+      "autoStopTitle": "Dừng khi cuộc gọi kết thúc",
+      "autoStopDescription": "Cuộc họp đã ghi một cuộc gọi sẽ tự dừng khi ứng dụng gọi đã nhả micrô và im lặng trong một phút. Bản ghi không có ứng dụng gọi, như một bài giảng, sẽ tiếp tục cho đến khi bạn dừng."
     },
     "models": {
       "title": "Mô hình",

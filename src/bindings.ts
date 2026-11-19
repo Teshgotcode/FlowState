@@ -1360,6 +1360,14 @@ async dismissMeetingPrompt(key: string) : Promise<void> {
     await TAURI_INVOKE("dismiss_meeting_prompt", { key });
 },
 /**
+ * Turn the meeting auto-stop on or off: a recording that saw a call app on
+ * the microphone stops by itself once the call app has let go of it and
+ * both tracks have been quiet for a minute.
+ */
+async setMeetingAutoStop(enabled: boolean) : Promise<void> {
+    await TAURI_INVOKE("set_meeting_auto_stop", { enabled });
+},
+/**
  * Start a meeting session: a recording that runs until it is stopped, not
  * until a dictation hotkey comes up. Its audio is written to a working file
  * while it records, and a live decode keeps a running transcript.
@@ -1813,7 +1821,14 @@ meeting_reminder_minutes?: number | null;
  * the runtime check in the meeting code keeps older Macs mic-only
  * without an error; everywhere else the setting is simply inert.
  */
-record_system_audio?: boolean; debug_mode?: boolean; log_level?: LogLevel; custom_words?: string[]; 
+record_system_audio?: boolean; 
+/**
+ * Whether a meeting that recorded a call stops by itself once the call
+ * app has let go of the microphone and both tracks have been quiet for
+ * a minute. macOS 14.2+ only (the call app is read from CoreAudio's
+ * process list); a recording that never saw a call app never stops.
+ */
+meeting_auto_stop?: boolean; debug_mode?: boolean; log_level?: LogLevel; custom_words?: string[]; 
 /**
  * Words the user pinned in the dictionary. Purely organisational: they
  * sort first and keep their place while the list is ordered by newest.

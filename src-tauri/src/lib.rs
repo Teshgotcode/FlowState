@@ -278,6 +278,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::meeting::system_audio_supported,
             commands::meeting::set_record_system_audio,
             commands::meeting::dismiss_meeting_prompt,
+            commands::meeting::set_meeting_auto_stop,
             commands::meeting::start_meeting,
             commands::meeting::stop_meeting,
             commands::meeting::cancel_meeting,

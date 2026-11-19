@@ -536,6 +536,9 @@ pub struct AudioRecordingManager {
     /// A recording-independent frame tap (a meeting's working file), fed
     /// every frame before VAD. Empty for dictations.
     frame_tap: Arc<FrameTapSlot>,
+    /// A tap on the frames VAD keeps (every frame with VAD off): a
+    /// meeting's "someone spoke just now" signal for its auto-stop.
+    speech_tap: Arc<FrameTapSlot>,
 }
 
 impl AudioRecordingManager {
@@ -558,7 +561,12 @@ impl AudioRecordingManager {
         };
         let frame_tap: Arc<FrameTapSlot> = Arc::default();
         let tap_slot = Arc::clone(&frame_tap);
-        let on_audio: AudioFrameCallback = Arc::new(move |frame| stream_router.feed(frame));
+        let speech_tap: Arc<FrameTapSlot> = Arc::default();
+        let speech_slot = Arc::clone(&speech_tap);
+        let on_audio: AudioFrameCallback = Arc::new(move |frame| {
+            stream_router.feed(frame);
+            speech_slot.feed(frame);
+        });
         let on_raw: RawFrameCallback = Arc::new(move |frame| tap_slot.feed(frame));
 
         let manager = Self {
@@ -582,6 +590,7 @@ impl AudioRecordingManager {
             cached_device: Arc::new(Mutex::new(None)),
             last_input_silent: Arc::new(AtomicBool::new(false)),
             frame_tap,
+            speech_tap,
         };
 
         // Always-on?  Open immediately.
@@ -1334,6 +1343,13 @@ impl AudioRecordingManager {
     /// replaced, so an owner that must not lose it can restore it.
     pub fn set_frame_tap(&self, tap: Option<FrameTap>) -> Option<FrameTap> {
         self.frame_tap.swap(tap)
+    }
+
+    /// Install the tap that receives the frames VAD keeps, in the order the
+    /// stream router gets them, or remove it with `None`. Returns the tap it
+    /// replaced.
+    pub fn set_speech_tap(&self, tap: Option<FrameTap>) -> Option<FrameTap> {
+        self.speech_tap.swap(tap)
     }
 
     /// Cancel any ongoing recording without returning audio samples

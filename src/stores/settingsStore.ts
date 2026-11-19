@@ -100,6 +100,7 @@ const settingUpdaters: {
     commands.setMeetingReminderMinutes(value as number | null),
   record_system_audio: (value) =>
     commands.setRecordSystemAudio(value as boolean),
+  meeting_auto_stop: (value) => commands.setMeetingAutoStop(value as boolean),
   audio_feedback: (value) =>
     commands.changeAudioFeedbackSetting(value as boolean),
   audio_feedback_volume: (value) =>

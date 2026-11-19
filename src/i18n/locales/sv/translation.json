@@ -500,7 +500,9 @@
       "retentionWarning": "Radering är permanent och kan inte ångras. Allt sparas bara på den här enheten - ingenting skickas någon annanstans.",
       "systemAudioTitle": "Systemljud",
       "systemAudioDescription": "Möten spelar även in det maskinen själv spelar upp - motparten i ett Zoom- eller Teams-möte - som ett andra spår bredvid mikrofonen, och väver samman det i transkriptet efter tidsstämpel. Allt spelas in lokalt, utan någon behörighetsdialog, och ingenting lämnar den här datorn.",
-      "systemAudioUnsupported": "Systemljud kräver macOS 14.4 eller nyare. Den här Macen spelar in möten endast med mikrofonen."
+      "systemAudioUnsupported": "Systemljud kräver macOS 14.4 eller nyare. Den här Macen spelar in möten endast med mikrofonen.",
+      "autoStopTitle": "Stoppa när samtalet är slut",
+      "autoStopDescription": "Ett möte som spelade in ett samtal stoppas av sig självt när samtalsappen har släppt mikrofonen och det har varit tyst i en minut. En inspelning utan samtalsapp, som en föreläsning, fortsätter tills du stoppar den."
     },
     "models": {
       "title": "Modeller",

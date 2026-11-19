@@ -500,7 +500,9 @@
       "retentionWarning": "A exclusão é permanente e não pode ser desfeita. Tudo é armazenado apenas neste dispositivo - nada é nunca enviado para outro lugar.",
       "systemAudioTitle": "Áudio do sistema",
       "systemAudioDescription": "As reuniões também gravam o que a própria máquina está a reproduzir - a voz remota de uma reunião no Zoom ou Teams - como segunda faixa ao lado do microfone, e funde-o na transcrição por marca de tempo. Tudo é capturado localmente, sem diálogo de permissão, e nada sai deste dispositivo.",
-      "systemAudioUnsupported": "O áudio do sistema requer o macOS 14.4 ou posterior. Este Mac grava reuniões apenas com o microfone."
+      "systemAudioUnsupported": "O áudio do sistema requer o macOS 14.4 ou posterior. Este Mac grava reuniões apenas com o microfone.",
+      "autoStopTitle": "Parar quando a chamada terminar",
+      "autoStopDescription": "Uma reunião que gravou uma chamada para sozinha quando o app de chamadas libera o microfone e há um minuto de silêncio. Uma gravação sem app de chamadas, como uma aula, continua até você pará-la."
     },
     "models": {
       "title": "Modelos",

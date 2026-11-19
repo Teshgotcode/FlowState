@@ -7,9 +7,15 @@
 //! ids onto a table of call apps ported from Yogurt (`detect.ts`, MIT, see
 //! NOTICE) and offers to record only when one of them holds the mic, naming
 //! it in the prompt. A browser on the mic is a possible meeting (Meet,
-//! Teams or Zoom on the web) and is offered under its own name; nothing
-//! here reads its window title (an `osascript` read would raise an
-//! Automation dialog from a background poll).
+//! Teams or Zoom on the web) and is offered under its own name. Its window
+//! title is never read with `osascript` (an Automation dialog from a
+//! background poll); the auto-stop reads it through Accessibility, only
+//! when FlowState already holds that grant, and otherwise does without.
+//!
+//! While a meeting records, the same list drives the auto-stop: a recording
+//! that saw a call app on the mic stops by itself once that app has let go
+//! of the mic and both tracks have been quiet for a minute (Yogurt's
+//! `callGone`).
 //!
 //! On an older macOS, or when the list cannot be read, the watcher falls
 //! back to the device-wide check: the default input device answers
@@ -155,6 +161,63 @@ impl Dismissals {
         map.get(key)
             .is_some_and(|at| now.duration_since(*at) < QUIET_AFTER_DISMISS)
     }
+}
+
+/// How long the call app must be off the mic before a recording may stop:
+/// a new headset or a mute can let go of it for a moment (Yogurt's
+/// `CALL_GONE_MS`).
+const CALL_GONE: Duration = Duration::from_secs(4);
+/// Both tracks must have been quiet this long too: a call app can release
+/// the mic mid-conversation (Yogurt's `CALL_SILENCE_MS`).
+const CALL_SILENCE: Duration = Duration::from_secs(60);
+
+/// What the auto-stop remembers about the recording under way.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CallWatch {
+    /// The recording this belongs to (its start, unix seconds).
+    pub session: Option<i64>,
+    /// A call app was on the mic during this recording.
+    pub seen: bool,
+    /// The first tick the call app was gone, while it still is.
+    pub gone_since: Option<Instant>,
+}
+
+/// Should the recording stop by itself? Only one that saw a call app on
+/// the mic, once that app has been gone for [`CALL_GONE`] and both tracks
+/// have been quiet for [`CALL_SILENCE`]. A recording that never saw a call
+/// (a lecture on the built-in mic) never stops. A new `session` starts
+/// from scratch.
+pub fn call_gone(
+    watch: &mut CallWatch,
+    session: i64,
+    call_on_mic: bool,
+    quiet_for: Duration,
+    now: Instant,
+) -> bool {
+    if watch.session != Some(session) {
+        *watch = CallWatch {
+            session: Some(session),
+            ..CallWatch::default()
+        };
+    }
+    if call_on_mic {
+        watch.seen = true;
+        watch.gone_since = None;
+        return false;
+    }
+    if !watch.seen {
+        return false;
+    }
+    let gone = *watch.gone_since.get_or_insert(now);
+    now.duration_since(gone) >= CALL_GONE && quiet_for >= CALL_SILENCE
+}
+
+/// Yogurt's `WEB_CALL` (`/\b(meet|teams|zoom)\b/i`): a window title that
+/// names a web call.
+pub fn web_call_title(title: &str) -> bool {
+    title
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| ["meet", "teams", "zoom"].contains(&word.to_lowercase().as_str()))
 }
 
 /// The `meeting-detected` event's payload: which spell is offered (the key
@@ -347,12 +410,120 @@ pub fn app_is_running(_bundle_id: &str) -> bool {
     false
 }
 
-/// This tick's meeting source: a call app on the mic, or without the
-/// process list, any busy input device.
-fn probe_source() -> Option<Source> {
+/// The focused window's title of the running app with this bundle id,
+/// read through Accessibility. `None` unless FlowState already holds the
+/// Accessibility grant (never asks for it: an ad-hoc signed build loses it
+/// on every install, so `None` is the normal case), and on any failure.
+#[cfg(target_os = "macos")]
+fn focused_window_title(bundle_id: &str) -> Option<String> {
+    use cidre::{arc, ax};
+    use objc2_app_kit::NSRunningApplication;
+    use objc2_foundation::NSString;
+    if !ax::is_process_trusted() {
+        return None;
+    }
+    let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(
+        bundle_id,
+    ));
+    let pid = apps.firstObject()?.processIdentifier();
+    let app = ax::UiElement::with_app_pid(pid);
+    // A hung browser must not hold the watcher for AX's default 6 s.
+    let _ = app.set_messaging_timeout(Duration::from_millis(500));
+    let window = app.attr_value(ax::attr::focused_window()).ok()?;
+    if window.get_type_id() != ax::UiElement::type_id() {
+        return None;
+    }
+    // SAFETY: the type id says this CF object is an AXUIElement, and both
+    // are retained CF pointers of the same layout.
+    let window: arc::R<ax::UiElement> = unsafe { std::mem::transmute(window) };
+    let _ = window.set_messaging_timeout(Duration::from_millis(500));
+    let title = window.attr_value(ax::attr::title()).ok()?;
+    title.try_as_string().map(|title| title.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn focused_window_title(_bundle_id: &str) -> Option<String> {
+    None
+}
+
+/// Whether a call app this tick is a real call: a dedicated call app always,
+/// a browser only when its front window names a web call.
+fn is_call(app: &CallApp) -> bool {
+    !app.browser || focused_window_title(app.id).is_some_and(|title| web_call_title(&title))
+}
+
+/// One tick's reading of the mic: the meeting source to offer, and whether
+/// a confirmed call holds the mic (for the auto-stop; asked only while a
+/// meeting records, since it may read a browser's title).
+struct Probe {
+    source: Option<Source>,
+    call_on_mic: bool,
+}
+
+/// Read the mic once: a call app on it, or without the process list, any
+/// busy input device (which never counts as a confirmed call).
+fn probe(recording: bool) -> Probe {
     match mic_holders() {
-        Some(holders) => source_of(&call_apps_on_mic(&holders, app_is_running)),
-        None => input_device_is_busy().then(Source::busy),
+        Some(holders) => {
+            let apps = call_apps_on_mic(&holders, app_is_running);
+            Probe {
+                call_on_mic: recording && apps.iter().any(|app| is_call(app)),
+                source: source_of(&apps),
+            }
+        }
+        None => Probe {
+            source: input_device_is_busy().then(Source::busy),
+            call_on_mic: false,
+        },
+    }
+}
+
+/// The auto-stop's tick while a meeting records: stop it on the main
+/// thread (the stop touches windows) through the stop button's own path.
+fn auto_stop_tick(app: &tauri::AppHandle, calls: &mut CallWatch, call_on_mic: bool, now: Instant) {
+    use crate::managers::meeting::{MeetingManager, MeetingStatus};
+    use std::sync::Arc;
+    use tauri::Manager;
+    let Some(meetings) = app.try_state::<Arc<MeetingManager>>() else {
+        return;
+    };
+    let (MeetingStatus::Recording { started_at, .. }, Some(quiet)) =
+        (meetings.status(), meetings.quiet_for(now))
+    else {
+        *calls = CallWatch::default();
+        return;
+    };
+    if !call_gone(calls, started_at, call_on_mic, quiet, now) {
+        return;
+    }
+    // Never in the middle of a dictation take's own stop; the next tick
+    // asks again.
+    if !crate::settings::get_settings(app).meeting_auto_stop
+        || crate::tray::dictation_in_progress(app)
+    {
+        return;
+    }
+    log::info!(
+        "The call app left the mic and both tracks were quiet for {}s; stopping the meeting",
+        quiet.as_secs()
+    );
+    // Asked once per recording: whatever happens, this one is handled.
+    calls.seen = false;
+    let handle = app.clone();
+    let dispatched = app.run_on_main_thread(move || {
+        let meetings = handle.state::<Arc<MeetingManager>>();
+        match meetings.stop_if_recording() {
+            Ok(Some(stopped)) => log::info!(
+                "Meeting stopped by itself after {}s; history entry {:?}",
+                stopped.duration_secs,
+                stopped.entry_id
+            ),
+            Ok(None) => log::debug!("The meeting was already stopped"),
+            Err(e) => log::error!("The automatic meeting stop failed: {e}"),
+        }
+    });
+    if let Err(e) = dispatched {
+        log::error!("Could not reach the main thread to stop the meeting: {e}");
     }
 }
 
@@ -448,11 +619,20 @@ where
 {
     use tauri::Manager;
     let mut watch = Watch::default();
+    let mut calls = CallWatch::default();
     loop {
         let now = Instant::now();
-        let source = probe_source();
-        let spell = source.as_ref().map(|source| source.key.as_str());
         let own = own_capture(&app);
+        let Probe {
+            source,
+            call_on_mic,
+        } = probe(own.meeting);
+        if own.meeting {
+            auto_stop_tick(&app, &mut calls, call_on_mic, now);
+        } else {
+            calls = CallWatch::default();
+        }
+        let spell = source.as_ref().map(|source| source.key.as_str());
         let dismissed = spell.is_some_and(|key| {
             app.try_state::<Dismissals>()
                 .is_some_and(|d| d.recent(key, now))
@@ -593,6 +773,95 @@ mod tests {
             source_of(&apps).and_then(|s| s.app).as_deref(),
             Some("Chrome")
         );
+    }
+
+    #[test]
+    fn web_call_titles_are_recognised() {
+        assert!(web_call_title("Meet - abc-defg-hij"));
+        assert!(web_call_title("Chat | Microsoft Teams"));
+        assert!(web_call_title("ZOOM Cloud Meeting"));
+        // Whole words only, as Yogurt's \b.
+        assert!(!web_call_title("Meeting notes - Google Docs"));
+        assert!(!web_call_title("Zoomed out map"));
+        assert!(!web_call_title(""));
+    }
+
+    /// Ticks every 4 s from `start`: (call on the mic, quiet for) per tick.
+    /// Returns the second at which the recording would stop.
+    fn stops_at(ticks: &[(bool, u64)]) -> Option<u64> {
+        let start = Instant::now();
+        let mut calls = CallWatch::default();
+        ticks.iter().enumerate().find_map(|(i, (call, quiet))| {
+            let secs = i as u64 * 4;
+            call_gone(
+                &mut calls,
+                1,
+                *call,
+                Duration::from_secs(*quiet),
+                start + Duration::from_secs(secs),
+            )
+            .then_some(secs)
+        })
+    }
+
+    #[test]
+    fn a_call_that_ended_stops_after_the_grace_and_the_quiet_minute() {
+        // The call holds the mic, then lets go; the room went quiet at 0 s.
+        let mut ticks = vec![(true, 0); 3];
+        ticks.extend((3..30).map(|i| (false, i * 4)));
+        // Gone since 12 s, grace passed at 16 s, but the quiet minute only
+        // at 60 s.
+        assert_eq!(stops_at(&ticks), Some(60));
+    }
+
+    #[test]
+    fn a_recording_that_never_saw_a_call_never_stops() {
+        let ticks: Vec<_> = (0..40).map(|i| (false, i * 4)).collect();
+        assert_eq!(stops_at(&ticks), None);
+    }
+
+    #[test]
+    fn the_call_coming_back_inside_the_grace_holds() {
+        // Quiet for long, the app lets go for one tick and comes back.
+        let ticks = [(true, 120), (false, 124), (true, 128), (true, 132)];
+        assert_eq!(stops_at(&ticks), None);
+    }
+
+    #[test]
+    fn talk_after_the_call_keeps_recording() {
+        // The app is gone, but the room keeps talking: never quiet a minute.
+        let mut ticks = vec![(true, 0)];
+        ticks.extend((1..40).map(|_| (false, 10)));
+        assert_eq!(stops_at(&ticks), None);
+    }
+
+    #[test]
+    fn the_quiet_minute_is_inclusive() {
+        let ticks = [(true, 0), (false, 59), (false, 59), (false, 60)];
+        assert_eq!(stops_at(&ticks), Some(12));
+    }
+
+    #[test]
+    fn a_new_recording_forgets_the_last_call() {
+        let start = Instant::now();
+        let mut calls = CallWatch::default();
+        assert!(!call_gone(&mut calls, 1, true, Duration::ZERO, start));
+        // The next recording never saw a call: no stop, however quiet.
+        let later = start + Duration::from_secs(600);
+        assert!(!call_gone(
+            &mut calls,
+            2,
+            false,
+            Duration::from_secs(600),
+            later
+        ));
+        assert!(!call_gone(
+            &mut calls,
+            2,
+            false,
+            Duration::from_secs(700),
+            later + Duration::from_secs(100)
+        ));
     }
 
     #[test]

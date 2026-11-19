@@ -187,6 +187,15 @@ pub fn set_record_system_audio(app: AppHandle, enabled: bool) {
     write_settings(&app, settings);
 }
 
+/// Turn the meeting auto-stop on or off: a recording that saw a call app on
+/// the microphone stops by itself once the call app has let go of it and
+/// both tracks have been quiet for a minute.
+#[tauri::command]
+#[specta::specta]
+pub fn set_meeting_auto_stop(app: AppHandle, enabled: bool) {
+    crate::settings::update_settings(&app, |settings| settings.meeting_auto_stop = enabled);
+}
+
 /// The meeting prompt was closed without recording: stay quiet about this
 /// meeting (the `key` the `meeting-detected` event carried) for half an
 /// hour. A later, different meeting is still offered.

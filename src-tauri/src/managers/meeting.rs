@@ -390,6 +390,24 @@ enum SystemOutcome {
 /// silent tap delivers digital zeros, so the bar only has to clear noise.
 const SYSTEM_SOUND_RMS: f32 = 0.003;
 
+/// With VAD off, a mic frame this loud (RMS, about -40 dBFS) counts as
+/// someone speaking for the auto-stop's quiet minute: above a quiet room's
+/// noise floor, below any voice at the table. With VAD on, VAD decides.
+const MIC_SOUND_RMS: f32 = 0.01;
+
+/// How long a meeting has been quiet at `now`: since the later of the two
+/// tracks' last sound, or since the start when neither was heard. A
+/// missing system track simply never speaks.
+fn quiet_for_at(
+    started: Instant,
+    mic: Option<Instant>,
+    system: Option<Instant>,
+    now: Instant,
+) -> Duration {
+    let last = [Some(started), mic, system].into_iter().flatten().max();
+    now.saturating_duration_since(last.unwrap_or(started))
+}
+
 /// Whether a frame carries sound at `threshold` (RMS, full scale 1.0).
 fn audible(frame: &[f32], threshold: f32) -> bool {
     if frame.is_empty() {
@@ -719,6 +737,8 @@ struct MeetingSession {
     /// The app the meeting started in, read once at the start: the user has
     /// usually switched away by the time it stops.
     app: Option<String>,
+    /// When someone last spoke into the mic, present while recording.
+    mic_sound: Option<Arc<SoundClock>>,
 }
 
 /// Owns the meeting session for the whole app: the lifecycle commands
@@ -748,6 +768,7 @@ impl MeetingManager {
                 system: None,
                 notes: String::new(),
                 app: None,
+                mic_sound: None,
             }),
         })
     }
@@ -853,11 +874,20 @@ impl MeetingManager {
         // capture starts and only while this meeting records, so no
         // dictation's audio can end up in a meeting's file.
         let mic_first_frame: Arc<OnceLock<Instant>> = Arc::default();
+        // The auto-stop's "someone spoke" clock: VAD's kept frames when VAD
+        // runs, a loudness check on the raw frames when it is off (then VAD
+        // keeps every frame, and every frame would count as speech).
+        let mic_sound = Arc::new(SoundClock::new(started));
+        let vad_off = vad_policy == VadPolicy::Disabled;
         let previous_tap = rm.set_frame_tap(Some({
             let working = Arc::clone(&working);
             let first_frame = Arc::clone(&mic_first_frame);
+            let mic_sound = Arc::clone(&mic_sound);
             Arc::new(move |frame| {
                 first_frame.get_or_init(Instant::now);
+                if vad_off && audible(frame, MIC_SOUND_RMS) {
+                    mic_sound.mark();
+                }
                 working.lock().unwrap().write_frame(frame);
             })
         }));
@@ -865,6 +895,10 @@ impl MeetingManager {
             previous_tap.is_none(),
             "a frame tap was installed while no meeting was recording"
         );
+        if !vad_off {
+            let mic_sound = Arc::clone(&mic_sound);
+            rm.set_speech_tap(Some(Arc::new(move |_frame| mic_sound.mark())));
+        }
 
         // The live transcript follows the live decode that already runs:
         // each segment it finishes becomes a `meeting-segment` event.
@@ -873,6 +907,7 @@ impl MeetingManager {
         self.install_live_transcript();
         if let Err(e) = rm.try_start_recording(MEETING_BINDING_ID, vad_policy) {
             rm.set_frame_tap(None);
+            rm.set_speech_tap(None);
             self.clear_live_transcript();
             if let Err(discard_error) = working.lock().unwrap().discard() {
                 error!("Failed to clean up the meeting's working file: {discard_error}");
@@ -883,6 +918,7 @@ impl MeetingManager {
         }
 
         session.working = Some(working);
+        session.mic_sound = Some(mic_sound);
         // S-5: system audio joins as a second track — what the machine
         // itself plays (the far end of a Zoom or Teams call), tapped on the
         // process-tap route the TCC spike measured as permission-free.
@@ -943,6 +979,8 @@ impl MeetingManager {
             .stop_recording(MEETING_BINDING_ID, cancel_generation)
             .map(|kept| !kept.is_empty());
         rm.set_frame_tap(None);
+        rm.set_speech_tap(None);
+        session.mic_sound = None;
         // The live decode was the running preview; the entry's text comes
         // from the background job, which transcribes the finished recording
         // chunk by chunk and yields to dictation.
@@ -1046,6 +1084,8 @@ impl MeetingManager {
 
         rm.cancel_recording();
         rm.set_frame_tap(None);
+        rm.set_speech_tap(None);
+        session.mic_sound = None;
         tm.cancel_stream();
         self.clear_live_transcript();
 
@@ -1124,6 +1164,32 @@ impl MeetingManager {
     /// Whether a meeting is recording.
     pub fn is_recording(&self) -> bool {
         self.session.lock().unwrap().state.is_recording()
+    }
+
+    /// How long both tracks have been quiet, while a meeting records: since
+    /// someone last spoke into the mic or the machine last played sound. A
+    /// meeting without a system track counts that track as silent.
+    pub fn quiet_for(&self, now: Instant) -> Option<Duration> {
+        let session = self.session.lock().unwrap();
+        let mic = session.mic_sound.as_ref()?;
+        let system = session
+            .system
+            .as_ref()
+            .and_then(|track| track.sound.last_heard());
+        Some(quiet_for_at(mic.base, mic.last_heard(), system, now))
+    }
+
+    /// Stop the meeting for the auto-stop, through the same path as the stop
+    /// button. A stop that lost the race to the user's own is not an error:
+    /// `Ok(None)`.
+    pub fn stop_if_recording(&self) -> Result<Option<StoppedMeeting>> {
+        match self.stop() {
+            Ok(stopped) => Ok(Some(stopped)),
+            Err(e) if e.downcast_ref::<MeetingError>() == Some(&MeetingError::NotRunning) => {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
     }
 }
 
@@ -1240,6 +1306,28 @@ mod tests {
         assert!(keep_meeting(48_000, Some(false), true));
         // A stop that could not read the sink keeps the audio.
         assert!(keep_meeting(48_000, None, false));
+    }
+
+    #[test]
+    fn quiet_runs_from_the_later_tracks_last_sound() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        // Nothing heard: quiet since the start.
+        assert_eq!(
+            quiet_for_at(start, None, None, at(90)),
+            Duration::from_secs(90)
+        );
+        // The far end spoke last: its sound counts, a missing mic voice
+        // does not reset anything.
+        assert_eq!(
+            quiet_for_at(start, Some(at(10)), Some(at(70)), at(90)),
+            Duration::from_secs(20)
+        );
+        // No system track: the mic alone decides.
+        assert_eq!(
+            quiet_for_at(start, Some(at(30)), None, at(90)),
+            Duration::from_secs(60)
+        );
     }
 
     #[test]

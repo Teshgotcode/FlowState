@@ -500,7 +500,9 @@
       "retentionWarning": "Die Löschung ist dauerhaft und kann nicht rückgängig gemacht werden. Alles wird nur auf diesem Gerät gespeichert - nichts wird je irgendwohin gesendet.",
       "systemAudioTitle": "Systemaudio",
       "systemAudioDescription": "Meetings nehmen auch das auf, was der Rechner selbst abspielt - die Gegenseite eines Zoom- oder Teams-Gesprächs - als zweite Spur neben dem Mikrofon und führen es nach Zeitstempel im Transkript zusammen. Alles wird lokal aufgenommen, ohne Berechtigungsdialog, und nichts verlässt dieses Gerät.",
-      "systemAudioUnsupported": "Systemaudio erfordert macOS 14.4 oder neuer. Dieser Mac zeichnet Meetings nur mit dem Mikrofon auf."
+      "systemAudioUnsupported": "Systemaudio erfordert macOS 14.4 oder neuer. Dieser Mac zeichnet Meetings nur mit dem Mikrofon auf.",
+      "autoStopTitle": "Beenden, wenn der Anruf endet",
+      "autoStopDescription": "Ein Meeting, das einen Anruf aufgenommen hat, stoppt von selbst, sobald die Anruf-App das Mikrofon freigegeben hat und es eine Minute lang still war. Eine Aufnahme ohne Anruf-App, etwa eine Vorlesung, läuft weiter, bis du sie stoppst."
     },
     "models": {
       "title": "Modelle",

@@ -500,7 +500,9 @@
       "retentionWarning": "Penghapusan bersifat permanen dan tidak dapat dibatalkan. Semuanya hanya disimpan di perangkat ini - tidak ada yang pernah dikirim ke mana pun.",
       "systemAudioTitle": "Audio sistem",
       "systemAudioDescription": "Rapat juga merekam apa yang diputar mesin itu sendiri - pihak jauh panggilan Zoom atau Teams - sebagai trek kedua di samping mikrofon, lalu menggabungkannya ke transkrip menurut stempel waktu. Semuanya direkam secara lokal, tanpa dialog izin, dan tidak ada yang keluar dari perangkat ini.",
-      "systemAudioUnsupported": "Audio sistem memerlukan macOS 14.4 atau lebih baru. Mac ini merekam rapat hanya dengan mikrofon."
+      "systemAudioUnsupported": "Audio sistem memerlukan macOS 14.4 atau lebih baru. Mac ini merekam rapat hanya dengan mikrofon.",
+      "autoStopTitle": "Berhenti saat panggilan selesai",
+      "autoStopDescription": "Rapat yang merekam panggilan berhenti sendiri setelah aplikasi panggilan melepas mikrofon dan suasana hening selama satu menit. Rekaman tanpa aplikasi panggilan, seperti kuliah, terus berjalan sampai Anda menghentikannya."
     },
     "models": {
       "title": "Model",

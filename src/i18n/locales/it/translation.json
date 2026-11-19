@@ -500,7 +500,9 @@
       "retentionWarning": "L'eliminazione è permanente e non può essere annullata. Tutto è conservato solo su questo dispositivo - nulla viene mai inviato altrove.",
       "systemAudioTitle": "Audio di sistema",
       "systemAudioDescription": "Le riunioni registrano anche ciò che il computer stesso riproduce - la voce remota di una riunione Zoom o Teams - come seconda traccia accanto al microfono, e la unisce alla trascrizione in base alla marcatura temporale. Tutto è catturato in locale, senza finestre di permesso, e nulla lascia questo dispositivo.",
-      "systemAudioUnsupported": "L'audio di sistema richiede macOS 14.4 o successivo. Questo Mac registra le riunioni solo con il microfono."
+      "systemAudioUnsupported": "L'audio di sistema richiede macOS 14.4 o successivo. Questo Mac registra le riunioni solo con il microfono.",
+      "autoStopTitle": "Interrompi alla fine della chiamata",
+      "autoStopDescription": "Una riunione che ha registrato una chiamata si interrompe da sola quando l'app di chiamata ha rilasciato il microfono e c'è stato un minuto di silenzio. Una registrazione senza app di chiamata, come una lezione, continua finché non la interrompi."
     },
     "models": {
       "title": "Modelli",

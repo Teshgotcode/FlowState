@@ -500,7 +500,9 @@
       "retentionWarning": "Smazání je trvalé a nelze je vrátit zpět. Vše se uchovává jen na tomto zařízení - nic se nikdy nikam neposílá.",
       "systemAudioTitle": "Systémový zvuk",
       "systemAudioDescription": "Schůzky nahrávají i to, co si počítač sám přehrává - vzdálenou stranu zoomovské či teamsové schůzky - jako druhou stopu vedle mikrofonu a podle časových razítek ji slučují do přepisu. Vše se nahrává lokálně, bez dialogu oprávnění, a nic neopustí tento počítač.",
-      "systemAudioUnsupported": "Systémový zvuk vyžaduje macOS 14.4 nebo novější. Tento Mac nahrává schůzky jen mikrofonem."
+      "systemAudioUnsupported": "Systémový zvuk vyžaduje macOS 14.4 nebo novější. Tento Mac nahrává schůzky jen mikrofonem.",
+      "autoStopTitle": "Zastavit po skončení hovoru",
+      "autoStopDescription": "Schůzka, která nahrávala hovor, se sama zastaví, jakmile aplikace pro hovory uvolní mikrofon a minutu je ticho. Nahrávání bez aplikace pro hovory, například přednáška, pokračuje, dokud ho nezastavíte."
     },
     "models": {
       "title": "Modely",

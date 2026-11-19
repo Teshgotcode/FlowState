@@ -576,6 +576,12 @@ pub struct AppSettings {
     /// without an error; everywhere else the setting is simply inert.
     #[serde(default = "default_record_system_audio")]
     pub record_system_audio: bool,
+    /// Whether a meeting that recorded a call stops by itself once the call
+    /// app has let go of the microphone and both tracks have been quiet for
+    /// a minute. macOS 14.2+ only (the call app is read from CoreAudio's
+    /// process list); a recording that never saw a call app never stops.
+    #[serde(default = "default_meeting_auto_stop")]
+    pub meeting_auto_stop: bool,
     #[serde(default = "default_debug_mode")]
     pub debug_mode: bool,
     #[serde(default = "default_log_level")]
@@ -799,6 +805,12 @@ fn default_meeting_reminder_minutes() -> Option<u64> {
 /// only half the conversation, and the tap needs no permission dialog
 /// (research/2026-10-27-systemlyd-tcc.md).
 fn default_record_system_audio() -> bool {
+    true
+}
+
+/// A meeting stops by itself when its call has ended: the reference's
+/// "stops by itself when the call ends", with a quiet minute as the guard.
+fn default_meeting_auto_stop() -> bool {
     true
 }
 
@@ -1354,6 +1366,7 @@ pub fn get_default_settings() -> AppSettings {
         flow_bar_style_chip: false,
         meeting_reminder_minutes: default_meeting_reminder_minutes(),
         record_system_audio: default_record_system_audio(),
+        meeting_auto_stop: default_meeting_auto_stop(),
         debug_mode: false,
         log_level: default_log_level(),
         custom_words: default_custom_words(),

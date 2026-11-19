@@ -500,7 +500,9 @@
       "retentionWarning": "Deletion is permanent and cannot be undone. Everything is stored only on this device - nothing is ever sent anywhere.",
       "systemAudioTitle": "System audio",
       "systemAudioDescription": "Meetings also record what the machine itself is playing - the far end of a Zoom or Teams call - as a second track beside the microphone, and merge it into the transcript by timestamp. It is captured locally, with no permission dialog, and nothing ever leaves this device.",
-      "systemAudioUnsupported": "System audio needs macOS 14.4 or newer. This Mac records meetings with the microphone only."
+      "systemAudioUnsupported": "System audio needs macOS 14.4 or newer. This Mac records meetings with the microphone only.",
+      "autoStopTitle": "Stop when the call ends",
+      "autoStopDescription": "A meeting that recorded a call stops by itself once the call app has let go of the microphone and it has been quiet for a minute. A recording without a call app, like a lecture, keeps going until you stop it."
     },
     "models": {
       "title": "Models",

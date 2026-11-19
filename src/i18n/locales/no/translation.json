@@ -500,7 +500,9 @@
       "retentionWarning": "Sletting er permanent og kan ikke angres. Alt lagres kun på denne enheten - ingenting sendes noen gang noe sted.",
       "systemAudioTitle": "Systemlyd",
       "systemAudioDescription": "Møter tar også opp det maskinen selv spiller av - fjerndelen av et Zoom- eller Teams-møte - som et andre spor ved siden av mikrofonen, og fletter det inn i transkriptet etter tidsstempel. Alt tas opp lokalt, uten noen tillatelsesdialog, og ingenting forlater denne maskinen.",
-      "systemAudioUnsupported": "Systemlyd krever macOS 14.4 eller nyere. Denne Mac-en tar opp møter kun med mikrofonen."
+      "systemAudioUnsupported": "Systemlyd krever macOS 14.4 eller nyere. Denne Mac-en tar opp møter kun med mikrofonen.",
+      "autoStopTitle": "Stopp når samtalen er over",
+      "autoStopDescription": "Et møte som tok opp en samtale, stopper av seg selv når samtaleappen har sluppet mikrofonen og det har vært stille i ett minutt. Et opptak uten samtaleapp, som en forelesning, går til du stopper det selv."
     },
     "models": {
       "title": "Modeller",

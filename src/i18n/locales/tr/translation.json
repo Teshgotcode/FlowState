@@ -500,7 +500,9 @@
       "retentionWarning": "Silme kalıcıdır ve geri alınamaz. Her şey yalnızca bu cihazda saklanır - hiçbir şey hiçbir yere gönderilmez.",
       "systemAudioTitle": "Sistem sesi",
       "systemAudioDescription": "Toplantılar ayrıca makinenin kendisinin çaldığını kaydeder - bir Zoom ya da Teams görüşmesinin karşı tarafını - mikrofonun yanında ikinci bir kanal olarak ve zaman damgasına göre döküme birleştirir. Her şey yerel olarak kaydedilir, izin penceresi olmadan, ve hiçbir şey bu cihazdan çıkmaz.",
-      "systemAudioUnsupported": "Sistem sesi macOS 14.4 veya daha yenisini gerektirir. Bu Mac toplantıları yalnızca mikrofonla kaydeder."
+      "systemAudioUnsupported": "Sistem sesi macOS 14.4 veya daha yenisini gerektirir. Bu Mac toplantıları yalnızca mikrofonla kaydeder.",
+      "autoStopTitle": "Arama bitince durdur",
+      "autoStopDescription": "Bir aramayı kaydeden toplantı, arama uygulaması mikrofonu bıraktığında ve bir dakika sessizlik olduğunda kendiliğinden durur. Arama uygulaması olmayan bir kayıt, örneğin bir ders, siz durdurana kadar devam eder."
     },
     "models": {
       "title": "Modeller",
