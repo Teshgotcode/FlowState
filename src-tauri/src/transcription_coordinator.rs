@@ -13,6 +13,11 @@ use tauri_specta::Event;
 
 const DEBOUNCE: Duration = Duration::from_millis(30);
 const RELEASE_GRACE: Duration = Duration::from_millis(50);
+/// A press this soon after the key-up of a tap that locked the session is the
+/// second half of a double-tap (Wispr Flow's hands-free gesture): it is
+/// absorbed instead of stopping the take, so a double-tap never pastes the
+/// sliver recorded between the two taps.
+const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(350);
 
 /// Recording phase events for windows that follow along (onboarding's Try it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -253,6 +258,9 @@ struct CoordinatorState {
     last_press: Option<Instant>,
     pending_release: Option<PendingRelease>,
     pending_press: Option<PendingPress>,
+    /// Until when a press counts as the second tap of a double-tap. Set when
+    /// a tap locks the session (live or remembered while busy).
+    double_tap_until: Option<Instant>,
 }
 
 impl CoordinatorState {
@@ -263,7 +271,15 @@ impl CoordinatorState {
             last_press: None,
             pending_release: None,
             pending_press: None,
+            double_tap_until: None,
         }
+    }
+
+    /// Consume the double-tap window: true when this press is the second tap
+    /// of a double-tap on a session the first tap locked.
+    fn absorbs_double_tap(&mut self, now: Instant) -> bool {
+        let until = self.double_tap_until.take();
+        until.is_some_and(|until| now <= until) && self.is_locked()
     }
 
     /// Deadline of the deferred release, if any — drives `recv_timeout`.
@@ -317,6 +333,14 @@ impl CoordinatorState {
                 return None;
             }
             PttAction::Passthrough => {}
+        }
+
+        if input.is_pressed && !input.external && self.absorbs_double_tap(now) {
+            debug!(
+                "Double-tap for '{}': hands-free, recording continues",
+                input.binding_id
+            );
+            return None;
         }
 
         // Debounce rapid-fire press events (key repeat / double-tap).
@@ -458,6 +482,7 @@ impl CoordinatorState {
                 release.binding_id
             );
             pending.locked = true;
+            self.double_tap_until = Some(release.released_at + DOUBLE_TAP_WINDOW);
         } else {
             debug!(
                 "Forgetting remembered press for '{}': released after a {held:?} hold while busy",
@@ -490,6 +515,7 @@ impl CoordinatorState {
         if let Some(hold) = &mut self.hold {
             debug!("Tap ({held:?}) for '{binding_id}': recording locked on until the next press");
             hold.locked = true;
+            self.double_tap_until = Some(released_at + DOUBLE_TAP_WINDOW);
         }
         None
     }
@@ -499,6 +525,7 @@ impl CoordinatorState {
         // An explicit cancel abandons any remembered start too — the user
         // asked for silence, not a deferred recording.
         self.pending_press = None;
+        self.double_tap_until = None;
         // Don't reset during processing — wait for the pipeline to finish.
         if !matches!(self.stage, Stage::Processing)
             && (recording_was_active || matches!(self.stage, Stage::Recording(_)))
@@ -554,6 +581,7 @@ impl CoordinatorState {
     fn begin_processing(&mut self, binding_id: String, hotkey_string: String) -> Effect {
         self.stage = Stage::Processing;
         self.hold = None;
+        self.double_tap_until = None;
         Effect::Stop {
             binding_id,
             hotkey_string,
@@ -1382,6 +1410,119 @@ mod tests {
         assert!(state.on_input(input(mode, false), t0 + ms(5080)).is_none());
         assert!(state.on_processing_finished().is_none());
         assert_eq!(state.stage, Stage::Idle);
+    }
+
+    /// Hold-or-toggle: a double-tap is hands-free. The first tap locks the
+    /// take, the second press inside the window is absorbed (no stop, so no
+    /// paste of the sliver between the taps), its release is ignored, and
+    /// the next single press ends the take.
+    #[test]
+    fn hold_or_toggle_double_tap_stays_hands_free_until_one_press() {
+        let mode = ShortcutActivation::HoldOrToggle;
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+
+        assert!(matches!(
+            state.on_input(input(mode, true), t0),
+            Some(Effect::Start { .. })
+        ));
+        assert!(state.on_input(input(mode, false), t0 + ms(90)).is_none());
+        assert!(state.on_grace_expired().is_none());
+        assert!(state.is_recording_locked());
+
+        assert!(
+            state.on_input(input(mode, true), t0 + ms(250)).is_none(),
+            "the second tap of a double-tap must not stop the take"
+        );
+        assert!(state.on_input(input(mode, false), t0 + ms(330)).is_none());
+        assert!(state.grace_deadline().is_none());
+        assert_eq!(state.stage, Stage::Recording(BINDING.to_string()));
+        assert!(state.is_recording_locked());
+
+        assert!(matches!(
+            state.on_input(input(mode, true), t0 + ms(6000)),
+            Some(Effect::Stop { .. })
+        ));
+        assert_eq!(state.stage, Stage::Processing);
+    }
+
+    /// The window is short: a press after it is the single press that ends
+    /// the hands-free take.
+    #[test]
+    fn hold_or_toggle_press_after_the_double_tap_window_stops() {
+        let mode = ShortcutActivation::HoldOrToggle;
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+
+        state.on_input(input(mode, true), t0);
+        state.on_input(input(mode, false), t0 + ms(90));
+        assert!(state.on_grace_expired().is_none());
+
+        assert!(matches!(
+            state.on_input(input(mode, true), t0 + ms(90) + DOUBLE_TAP_WINDOW + ms(1)),
+            Some(Effect::Stop { .. })
+        ));
+    }
+
+    /// Only one press is absorbed: a triple tap ends the take on the third.
+    #[test]
+    fn hold_or_toggle_double_tap_absorbs_one_press_only() {
+        let mode = ShortcutActivation::HoldOrToggle;
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+
+        state.on_input(input(mode, true), t0);
+        state.on_input(input(mode, false), t0 + ms(80));
+        assert!(state.on_grace_expired().is_none());
+        assert!(state.on_input(input(mode, true), t0 + ms(200)).is_none());
+        assert!(state.on_input(input(mode, false), t0 + ms(260)).is_none());
+        assert!(matches!(
+            state.on_input(input(mode, true), t0 + ms(330)),
+            Some(Effect::Stop { .. })
+        ));
+    }
+
+    /// A double-tap while the previous take is still processing queues one
+    /// hands-free start instead of netting to nothing.
+    #[test]
+    fn hold_or_toggle_double_tap_during_processing_queues_hands_free_start() {
+        let mode = ShortcutActivation::HoldOrToggle;
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+        hold_or_toggle_into_processing(&mut state, t0);
+
+        assert!(state.on_input(input(mode, true), t0 + ms(1000)).is_none());
+        assert!(state.on_input(input(mode, false), t0 + ms(1080)).is_none());
+        assert!(state.on_grace_expired().is_none());
+        assert!(state.on_input(input(mode, true), t0 + ms(1250)).is_none());
+        assert!(state.on_input(input(mode, false), t0 + ms(1320)).is_none());
+        assert!(
+            state.is_locked(),
+            "the second tap must not forget the first"
+        );
+
+        assert!(matches!(
+            state.on_processing_finished(),
+            Some(Effect::Start { .. })
+        ));
+        assert!(state.is_recording_locked());
+    }
+
+    /// Escape (cancel) closes the window: a press right after starts fresh.
+    #[test]
+    fn cancel_clears_the_double_tap_window() {
+        let mode = ShortcutActivation::HoldOrToggle;
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+
+        state.on_input(input(mode, true), t0);
+        state.on_input(input(mode, false), t0 + ms(80));
+        assert!(state.on_grace_expired().is_none());
+        state.on_cancel(true);
+        assert!(matches!(
+            state.on_input(input(mode, true), t0 + ms(200)),
+            Some(Effect::Start { .. })
+        ));
     }
 
     /// Hold-or-toggle: a locked session ignores stray releases — only a press
