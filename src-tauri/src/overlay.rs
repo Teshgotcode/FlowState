@@ -663,7 +663,7 @@ pub fn create_recording_overlay(app_handle: &AppHandle) {
         "recording_overlay",
         tauri::WebviewUrl::App("src/overlay/index.html".into()),
     )
-    .title("Recording")
+    .title(overlay_window_title(app_handle))
     .resizable(false)
     .inner_size(OVERLAY_WIDTH, OVERLAY_HEIGHT)
     .shadow(false)
@@ -704,6 +704,20 @@ pub fn create_recording_overlay(app_handle: &AppHandle) {
     }
 }
 
+/// The overlay panel's window title (read by VoiceOver and window lists),
+/// in the UI language.
+pub fn overlay_window_title(app_handle: &AppHandle) -> String {
+    let settings = settings::get_settings(app_handle);
+    crate::tray_i18n::get_tray_translations(Some(settings.app_language)).overlay_window_title
+}
+
+/// Retitle an existing overlay after the UI language changed.
+pub fn refresh_overlay_window_title(app_handle: &AppHandle) {
+    if let Some(window) = app_handle.get_webview_window("recording_overlay") {
+        let _ = window.set_title(&overlay_window_title(app_handle));
+    }
+}
+
 /// Creates the recording overlay panel and keeps it hidden by default (macOS)
 #[cfg(target_os = "macos")]
 pub fn create_recording_overlay(app_handle: &AppHandle) {
@@ -714,7 +728,7 @@ pub fn create_recording_overlay(app_handle: &AppHandle) {
         // The window remains registered, so get_webview_window() still works.
         match PanelBuilder::<_, RecordingOverlayPanel>::new(app_handle, "recording_overlay")
             .url(WebviewUrl::App("src/overlay/index.html".into()))
-            .title("Recording")
+            .title(overlay_window_title(app_handle))
             .position(tauri::Position::Logical(tauri::LogicalPosition { x, y }))
             .level(PanelLevel::Status)
             .size(tauri::Size::Logical(tauri::LogicalSize {

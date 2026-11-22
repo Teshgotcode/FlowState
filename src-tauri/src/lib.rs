@@ -1,4 +1,6 @@
 mod actions;
+#[cfg(target_os = "macos")]
+mod app_menu;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod apple_intelligence;
 mod audio_feedback;
@@ -518,6 +520,10 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     // (Dock) app, and demoting it at runtime is unreliable (#1787).
 
     // Get the current theme to set the appropriate initial icon
+    // The menu bar, in the UI language rather than Tauri's English default.
+    #[cfg(target_os = "macos")]
+    app_menu::apply(app_handle);
+
     let initial_theme = tray::get_current_theme(app_handle);
 
     // Choose the appropriate initial icon based on theme

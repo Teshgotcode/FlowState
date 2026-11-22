@@ -912,10 +912,24 @@ fn default_post_process_enabled() -> bool {
     false
 }
 
+/// First-run UI language: Norwegian on a Norwegian system (`nb`, `nn` or
+/// `no`), English everywhere else. Onboarding offers the switch on screen 0.
 fn default_app_language() -> String {
-    tauri_plugin_os::locale()
-        .map(|l| l.replace('_', "-"))
-        .unwrap_or_else(|| "en".to_string())
+    ui_language_for_locale(tauri_plugin_os::locale().as_deref()).to_string()
+}
+
+pub(crate) fn ui_language_for_locale(locale: Option<&str>) -> &'static str {
+    let primary = locale
+        .unwrap_or("")
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(primary.as_str(), "no" | "nb" | "nn") {
+        "no"
+    } else {
+        "en"
+    }
 }
 
 fn default_show_tray_icon() -> bool {
@@ -1855,6 +1869,16 @@ pub fn get_meeting_retention_period(app: &AppHandle) -> MeetingRetentionPeriod {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_run_ui_language_is_norwegian_only_on_norwegian_systems() {
+        for locale in ["nb-NO", "nn_NO", "no", "NB-no"] {
+            assert_eq!(ui_language_for_locale(Some(locale)), "no", "{locale}");
+        }
+        for locale in [Some("en-US"), Some("sv-SE"), Some("de"), Some(""), None] {
+            assert_eq!(ui_language_for_locale(locale), "en", "{locale:?}");
+        }
+    }
 
     #[test]
     fn stored_binding_returns_the_requested_binding() {

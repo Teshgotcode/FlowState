@@ -1650,6 +1650,12 @@ pub fn change_app_language_setting(app: AppHandle, language: String) -> Result<(
 
     // Refresh the tray menu with the new language
     tray::update_tray_menu(&app);
+    crate::overlay::refresh_overlay_window_title(&app);
+    #[cfg(target_os = "macos")]
+    crate::app_menu::apply(&app);
+    // The overlay pill, live transcript and scratchpad are separate webviews;
+    // each one switches its UI language on this event, without a restart.
+    let _ = app.emit("app-language-changed", &language);
 
     Ok(())
 }

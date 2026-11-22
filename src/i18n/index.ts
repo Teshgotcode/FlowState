@@ -2,7 +2,12 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { locale } from "@tauri-apps/plugin-os";
 import { LANGUAGE_METADATA } from "./languages";
+import { listen } from "@tauri-apps/api/event";
 import { commands } from "@/bindings";
+import {
+  defaultUiLanguage,
+  normalizeUiLanguageTag,
+} from "@/lib/utils/uiLanguage";
 import {
   getLanguageDirection,
   updateDocumentDirection,
@@ -57,7 +62,9 @@ export const getSupportedLanguage = (
 ): SupportedLanguageCode | null => {
   if (!langCode) return null;
 
-  const normalized = langCode.toLowerCase().replace(/_/g, "-");
+  const normalized = normalizeUiLanguageTag(langCode)
+    .toLowerCase()
+    .replace(/_/g, "-");
   const subtags = normalized.split("-");
   const language = subtags[0];
   const isHant = subtags.includes("hant");
@@ -99,27 +106,38 @@ i18n.use(initReactI18next).init({
   },
 });
 
-// Sync language from app settings
+const applyLanguage = async (code: string | null | undefined) => {
+  const supported = getSupportedLanguage(code);
+  if (supported && supported !== i18n.language) {
+    await i18n.changeLanguage(supported);
+  }
+  return supported;
+};
+
+// Sync language from app settings. A saved language the app does not ship
+// (an old system-locale default such as "de-AT" still resolves; "xx" does
+// not) falls back to the first-run rule: Norwegian system, Norwegian UI;
+// anything else, English.
 export const syncLanguageFromSettings = async () => {
   try {
     const result = await commands.getAppSettings();
-    if (result.status === "ok" && result.data.app_language) {
-      const supported = getSupportedLanguage(result.data.app_language);
-      if (supported && supported !== i18n.language) {
-        await i18n.changeLanguage(supported);
-      }
-    } else {
-      // Fall back to system locale detection if no saved preference
-      const systemLocale = await locale();
-      const supported = getSupportedLanguage(systemLocale);
-      if (supported && supported !== i18n.language) {
-        await i18n.changeLanguage(supported);
-      }
-    }
+    const saved = result.status === "ok" ? result.data.app_language : null;
+    if (await applyLanguage(saved)) return;
+    await applyLanguage(defaultUiLanguage(await locale()));
   } catch (e) {
     console.warn("Failed to sync language from settings:", e);
   }
 };
+
+// Every webview (main window, overlay pill, live transcript, scratchpad)
+// imports this module, so each one follows a language change made in any
+// other window without a restart. The backend broadcasts the event when the
+// setting is saved.
+listen<string>("app-language-changed", (event) => {
+  void applyLanguage(event.payload);
+}).catch(() => {
+  // Outside Tauri (plain Vite) there is no event bus to listen on.
+});
 
 // Run language sync on init
 syncLanguageFromSettings();

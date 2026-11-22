@@ -29,7 +29,11 @@ pub fn get_tray_translations(locale: Option<String>) -> TrayStrings {
         .unwrap_or("en")
         .to_lowercase()
         .replace('_', "-");
-    let language = normalized.split('-').next().unwrap_or("en");
+    let language = match normalized.split('-').next().unwrap_or("en") {
+        // Bokmål and nynorsk systems use the one Norwegian locale, `no`.
+        "nb" | "nn" => "no",
+        other => other,
+    };
 
     let exact_match = TRANSLATIONS
         .iter()
@@ -64,6 +68,9 @@ mod tests {
             ("yue-Hant-HK", "zh-TW"),
             ("yue-Hans-CN", "zh"),
             ("fr-FR", "fr"),
+            ("nb-NO", "no"),
+            ("nn_NO", "no"),
+            ("no", "no"),
             ("xx-YY", "en"),
         ] {
             assert_eq!(
