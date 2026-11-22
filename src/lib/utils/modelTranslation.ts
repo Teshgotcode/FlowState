@@ -19,6 +19,22 @@ export function getTranslatedModelName(model: ModelInfo, t: TFunction): string {
  * @param t - The translation function from useTranslation
  * @returns The translated model description, or the original description if no translation exists
  */
+/**
+ * The catalog's one-line pitch in the UI language. Catalog ids carry dots
+ * (`whisper-base.en`), which i18next reads as key paths, so the key swaps
+ * them for underscores. Falls back to the catalog's English text.
+ */
+export function translatedCatalogDescription(
+  id: string,
+  fallback: string,
+  t: TFunction,
+): string {
+  const translated = t(`modelDescriptions.${id.replace(/\./g, "_")}`, {
+    defaultValue: "",
+  });
+  return translated !== "" ? translated : fallback;
+}
+
 export function getTranslatedModelDescription(
   model: ModelInfo,
   t: TFunction,
@@ -29,5 +45,7 @@ export function getTranslatedModelDescription(
   }
   const translationKey = `onboarding.models.${model.id}.description`;
   const translated = t(translationKey, { defaultValue: "" });
-  return translated !== "" ? translated : model.description;
+  return translated !== ""
+    ? translated
+    : translatedCatalogDescription(model.id, model.description, t);
 }

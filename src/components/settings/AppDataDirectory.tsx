@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { commands } from "@/bindings";
 import { SettingContainer } from "../ui/SettingContainer";
 import { PathDisplay } from "../ui/PathDisplay";
+import { backendErrorMessage } from "@/lib/utils/backendError";
 
 interface AppDataDirectoryProps {
   descriptionMode?: "tooltip" | "inline";
@@ -13,7 +14,7 @@ export const AppDataDirectory: React.FC<AppDataDirectoryProps> = ({
   descriptionMode = "inline",
   grouped = false,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [appDirPath, setAppDirPath] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -28,9 +29,7 @@ export const AppDataDirectory: React.FC<AppDataDirectoryProps> = ({
           setError(result.error);
         }
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Failed to load app directory",
-        );
+        setError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoading(false);
       }
@@ -61,7 +60,9 @@ export const AppDataDirectory: React.FC<AppDataDirectoryProps> = ({
     return (
       <div className="p-4 bg-error-wash border border-transparent rounded-lg">
         <p className="text-error text-sm">
-          {t("errors.loadDirectory", { error })}
+          {t("errors.loadDirectory", {
+            error: backendErrorMessage(error, t, i18n.language),
+          })}
         </p>
       </div>
     );

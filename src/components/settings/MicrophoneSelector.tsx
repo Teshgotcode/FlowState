@@ -39,7 +39,9 @@ export const MicrophoneDropdown: React.FC<{
 
   const microphoneOptions = audioDevices.map((device) => ({
     value: device.name,
-    label: device.name,
+    // The store's placeholder device is named "Default"; show it in the UI language.
+    label:
+      device.index === "default" ? t("tray.barMicrophoneDefault") : device.name,
   }));
 
   return (

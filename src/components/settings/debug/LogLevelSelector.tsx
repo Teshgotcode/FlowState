@@ -5,13 +5,7 @@ import { Dropdown, type DropdownOption } from "../../ui/Dropdown";
 import { useSettings } from "../../../hooks/useSettings";
 import type { LogLevel } from "../../../bindings";
 
-const LOG_LEVEL_OPTIONS: DropdownOption[] = [
-  { value: "error", label: "Error" },
-  { value: "warn", label: "Warn" },
-  { value: "info", label: "Info" },
-  { value: "debug", label: "Debug" },
-  { value: "trace", label: "Trace" },
-];
+const LOG_LEVELS: LogLevel[] = ["error", "warn", "info", "debug", "trace"];
 
 interface LogLevelSelectorProps {
   descriptionMode?: "tooltip" | "inline";
@@ -23,6 +17,10 @@ export const LogLevelSelector: React.FC<LogLevelSelectorProps> = ({
   grouped = false,
 }) => {
   const { t } = useTranslation();
+  const LOG_LEVEL_OPTIONS: DropdownOption[] = LOG_LEVELS.map((value) => ({
+    value,
+    label: t(`settings.debug.logLevel.levels.${value}`),
+  }));
   const { settings, updateSetting, isUpdating } = useSettings();
   const currentLevel = settings?.log_level ?? "debug";
 

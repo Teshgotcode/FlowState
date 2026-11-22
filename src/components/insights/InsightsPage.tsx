@@ -498,8 +498,8 @@ export const InsightsPage: React.FC<{
           value={formatNumber(wordCount(entryText(longest)))}
         >
           <p className="mt-4 truncate text-[12px] text-ink-2">
+            {/* Not `longest.title`: it is the same date, stored in English. */}
             {shortDate(new Date(longest.timestamp * 1000), locale)}
-            {longest.title.trim() ? ` · ${longest.title}` : ""}
           </p>
         </StatCard>
         <StatCard label={t("insights.cardPeak")} value={hourLabel(peak)}>

@@ -387,7 +387,13 @@
     "modelUnloaded": "Modellen er lastet ut",
     "noModelDownloadRequired": "Ingen modell – må lastes ned",
     "downloadSpeed": "{{speed}} MB/s",
-    "lockedWhileTranscribing": "Du kan bytte modell når Historikk er ferdig med å transkribere."
+    "lockedWhileTranscribing": "Du kan bytte modell når Historikk er ferdig med å transkribere.",
+    "unknownSize": "Ukjent størrelse",
+    "downloadingGeneric": "Laster ned …",
+    "statusTitle": "Modellstatus: {{status}}",
+    "statusCheckFailed": "Kunne ikke sjekke modellen",
+    "loadFailed": "Modellen kunne ikke lastes",
+    "switchFailed": "Kunne ikke bytte modell"
   },
   "settings": {
     "modelSettings": {
@@ -1015,7 +1021,14 @@
       },
       "logLevel": {
         "title": "Loggnivå",
-        "description": "Angir hvor detaljert loggingen skal være"
+        "description": "Angir hvor detaljert loggingen skal være",
+        "levels": {
+          "error": "Feil",
+          "warn": "Advarsel",
+          "info": "Info",
+          "debug": "Feilsøking",
+          "trace": "Sporing"
+        }
       },
       "liveLogs": {
         "title": "Logger i sanntid",
@@ -1067,7 +1080,13 @@
       },
       "soundTheme": {
         "label": "Lydtema",
-        "description": "Velg lydene du hører når opptaket starter og stopper"
+        "description": "Velg lydene du hører når opptaket starter og stopper",
+        "options": {
+          "marimba": "Marimba",
+          "pop": "Pop",
+          "custom": "Egendefinert"
+        },
+        "preview": "Spill av lydtemaet (start, så stopp)"
       },
       "wordCorrectionThreshold": {
         "title": "Terskel for ordkorrigering",
@@ -1255,7 +1274,11 @@
         "needFolder": "Velg en delt mappe først",
         "exported": "Bunt eksportert",
         "imported": "Importerte {{words}} ord, {{snippets}} snippets, {{history}} historikkoppføringer",
-        "importedConflicts": "{{count}} konflikt(er) under import - begge versjoner ble bevart"
+        "importedConflicts": "{{count}} konflikt(er) under import - begge versjoner ble bevart",
+        "syncFailed": "Synkroniseringen mislyktes",
+        "folderFailed": "Den mappen kan ikke brukes",
+        "exportFailed": "Pakken kunne ikke eksporteres",
+        "importFailed": "Pakken kunne ikke importeres"
       }
     },
     "tab.general": "Generelt",
@@ -1293,7 +1316,11 @@
     "copy": "Kopier",
     "clear": "Tøm",
     "noOptionsFound": "Ingen alternativer funnet",
-    "cancel": "Avbryt"
+    "cancel": "Avbryt",
+    "notAvailable": "Ikke tilgjengelig",
+    "copyToClipboard": "Kopier til utklippstavlen",
+    "moreInformation": "Mer informasjon",
+    "selectOption": "Velg et alternativ …"
   },
   "errors": {
     "settingSaveFailed": "Endringen kunne ikke lagres.",
@@ -1312,7 +1339,28 @@
     "modelLoadFailedUnknown": "ukjent modell",
     "pasteFailedTitle": "Kunne ikke lime inn tekst",
     "pasteFailed": "Kunne ikke lime inn teksten i appen du var i.",
-    "transcriptionFailedTitle": "Transkripsjonen mislyktes"
+    "transcriptionFailedTitle": "Transkripsjonen mislyktes",
+    "unknown": "Ukjent feil",
+    "generic": "Detaljene står i loggen.",
+    "modelDownloadFailed": "Modellen kunne ikke lastes ned.",
+    "backend": {
+      "noSyncFolder": "Velg en delt mappe først.",
+      "syncOff": "Synkronisering er av. Slå den på først.",
+      "folderMissing": "Mappen finnes ikke lenger.",
+      "notAFolder": "Det er en fil, ikke en mappe.",
+      "folderNotWritable": "FlowState kan ikke skrive til den mappen.",
+      "folderNotReadable": "FlowState får ikke åpnet den delte mappen.",
+      "notABundle": "Den filen er ikke en FlowState-pakke.",
+      "bundleTooNew": "Pakken kommer fra en nyere FlowState. Oppdater FlowState først.",
+      "bundleDamaged": "Pakken er skadet eller endret. Ingenting ble importert.",
+      "busyRecording": "Vent til opptaket er ferdig.",
+      "notAMeeting": "Bare møter har talere å finne.",
+      "audioMissing": "Lydfilen til møtet mangler.",
+      "appRequired": "Skriv inn et appnavn først.",
+      "diskFull": "Disken er full. Frigjør litt plass og prøv igjen.",
+      "permissionDenied": "Systemet nektet tilgang. Sjekk tillatelsene til FlowState.",
+      "network": "Fikk ikke kontakt med nettet. Sjekk tilkoblingen og prøv igjen."
+    }
   },
   "appLanguage": {
     "title": "Språk i appen",
@@ -1701,7 +1749,12 @@
     "edit": "Rediger",
     "delete": "Slett",
     "empty": "Ingen transforms ennå",
-    "emptyHint": "Lag en når du skriver om det samme for hånd gang på gang."
+    "emptyHint": "Lag en når du skriver om det samme for hånd gang på gang.",
+    "builtInDescription": {
+      "default_improve_transcriptions": "Retter stavemåte, tegnsetting og tall, og fjerner fyllord. Beholder ordlyden og språket ditt.",
+      "flowstate_rydd_notatet": "Rydder et notat: stavemåte, tegnsetting, tall og fyllord. Ingenting skrives om.",
+      "flowstate_mote_punkter": "En kort oppsummering, så beslutninger, oppgaver og åpne spørsmål."
+    }
   },
   "diktering": {
     "loading": "Leser historikken...",
@@ -1756,5 +1809,37 @@
     "tab_transcript": "Transkript",
     "thoughtsPlaceholder": "Skriv det du tenker. Det lagres på møtet når du stopper.",
     "summaryLater": "Sammendraget skrives når møtet er ferdig."
+  },
+  "modelDescriptions": {
+    "parakeet-unified-en-0_6b": "Beste allround-valg for diktering på engelsk",
+    "nemotron-3_5-asr-streaming-0_6b": "Rask og nøyaktig transkripsjon på mange europeiske språk",
+    "canary-180m-flash": "Bitteliten, rask og går fint på all maskinvare",
+    "cohere-transcribe-03-2026": "Jevnt sterk på mange språk, best på gresk og polsk",
+    "whisper-medium": "Støtter flest språk, men kan gå litt tregt",
+    "Voxtral-Mini-4B-Realtime-2602": "Flerspråklig, svært nøyaktig på italiensk og spansk. Best på Apple Silicon eller med eget grafikkort",
+    "parakeet-ultra": "Best nøyaktighet på 25 europeiske språk",
+    "parakeet-tdt-0_6b-v3": "Rask og nøyaktig, et godt flerspråklig valg",
+    "parakeet-tdt-0_6b-v2": "Utmerket modell kun for engelsk, går på all maskinvare",
+    "Qwen3-ASR-0_6B": "Best for kinesisk, kantonesisk og asiatiske språk blandet med engelsk",
+    "Fun-ASR-MLT-Nano-2512": "Best for japansk, god på thai, indonesisk og malayisk",
+    "canary-1b-v2": "Den mest nøyaktige lille modellen for europeiske språk",
+    "canary-qwen-2_5b": "Svært nøyaktig på engelsk. Treg uten GPU.",
+    "cohere-transcribe-arabic-07-2026": "Best for arabisk og for dem som blander arabisk og engelsk",
+    "Fun-ASR-Nano-2512": "God på mandarin, engelsk og japansk",
+    "gigaam-v3-e2e-ctc": "Kun russisk.",
+    "gigaam-v3-e2e-rnnt": "Best for diktering på russisk. Engelsk kan være upålitelig.",
+    "granite-speech-5_0-470m-turboctc": "Ekstremt rask transkripsjon på engelsk, best med GPU",
+    "granite-speech-4_1-2b": "Nøyaktig, med støtte for oversettelse. Best med GPU",
+    "medasr": "For klinikere som dikterer journalnotater. Svak på vanlig tale",
+    "parakeet-tdt_ctc-110m": "Liten engelsk modell, nesten umiddelbar selv på CPU",
+    "multitalker-parakeet-streaming-0_6b-v1": "For møter der folk snakker i munnen på hverandre, ikke for diktering alene",
+    "Qwen3-ASR-1_7B": "Topp nøyaktighet på tvers av språk. Best på Apple Silicon eller med GPU",
+    "SenseVoiceSmall": "Umiddelbar mandarin, japansk og koreansk på alle maskiner. Svak på kantonesisk",
+    "Voxtral-Mini-3B-2507": "Nøyaktig, med støtte for oversettelse. Best på Apple Silicon eller med GPU.",
+    "whisper-small": "Bred språkstøtte i en forholdsvis liten modell.",
+    "whisper-large-v3-turbo": "Nøyaktig på mange språk. Treg uten GPU",
+    "Breeze-ASR-25": "Taiwansk mandarin med innslag av engelsk. Tradisjonelle tegn, uten tegnsetting",
+    "whisper-large-v3": "De fleste språk med brukbar nøyaktighet. Best på Apple Silicon eller med GPU.",
+    "lang-id-voxlingua107-ecapa": "Felles språkdetektor for flerspråklige transkripsjonsmodeller"
   }
 }

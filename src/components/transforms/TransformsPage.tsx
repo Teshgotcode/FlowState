@@ -5,7 +5,8 @@ import { Check, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { commands, type LLMPrompt } from "@/bindings";
 import { Card, EmptyState, Page, PageHeader } from "@/components/hub/Primitives";
 import { useSettings } from "@/hooks/useSettings";
-import { promptLabel } from "@/lib/utils/promptLabel";
+import { promptLabel, promptSummary } from "@/lib/utils/promptLabel";
+import { useSettingsStore } from "@/stores/settingsStore";
 
 /**
  * Transforms: named instructions that rewrite a dictation after it lands, on
@@ -17,6 +18,9 @@ export const TransformsPage: React.FC = () => {
   const { settings, refreshSettings, updateSetting } = useSettings();
   const prompts: LLMPrompt[] = settings?.post_process_prompts ?? [];
   const activeId = settings?.post_process_selected_prompt_id ?? null;
+  const shipped = useSettingsStore(
+    (state) => state.defaultSettings?.post_process_prompts,
+  );
 
   const [draftId, setDraftId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -175,7 +179,7 @@ export const TransformsPage: React.FC = () => {
                   )}
                 </div>
                 <p className="mt-[2px] line-clamp-2 text-[13px] leading-[20px] text-text/70">
-                  {prompt.prompt}
+                  {promptSummary(prompt, shipped, t)}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-[2px]">

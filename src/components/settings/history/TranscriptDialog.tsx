@@ -29,6 +29,7 @@ import {
   type TrackLabels,
   type TranscriptExportFormat,
 } from "./transcriptExport";
+import { backendErrorDetail } from "@/lib/utils/backendError";
 
 /** The colors the transcript's speaker chips cycle through, one per speaker
  * number: S1 teal, S2 violet, S3 pink, S4 orange — the sortformer stops at
@@ -220,7 +221,9 @@ export const TranscriptDialog: React.FC<TranscriptDialogProps> = ({
       }
       const result = await commands.diarizeMeetingEntry(entry.id);
       if (result.status !== "ok") {
-        toast.error(result.error);
+        toast.error(t("settings.history.speakersFindFailed"), {
+          description: backendErrorDetail(result.error, t, i18n.language),
+        });
       }
     } catch (error) {
       console.error("Failed to find the meeting's speakers:", error);
@@ -319,7 +322,9 @@ export const TranscriptDialog: React.FC<TranscriptDialogProps> = ({
             : buildTranscriptMarkdown(
                 segments,
                 {
-                  title: entry.title || formattedDate,
+                  // The stored title is the backend's English timestamp;
+                  // the export heads with the date in the UI language.
+                  title: formattedDate,
                   date: formattedDate,
                   dateLabel: t("settings.history.date"),
                   durationLabel: t("settings.history.duration"),

@@ -37,8 +37,11 @@ const CASED =
   /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}]/u;
 
 /** A language's name in itself, capitalized as a heading ("Français"). */
+// Endonyms some ICU builds lack; without them the English name shows up.
+const ENDONYMS: Record<string, string> = { nn: "Nynorsk", yue: "粵語" };
+
 const endonym = (code: string): string => {
-  const name = languageName(code, code);
+  const name = ENDONYMS[code] ?? languageName(code, code);
   return CASED.test(name)
     ? name.charAt(0).toLocaleUpperCase(code) + name.slice(1)
     : name;

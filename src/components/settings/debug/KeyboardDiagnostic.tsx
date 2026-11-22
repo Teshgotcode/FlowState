@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, type KeyboardDiagnosticReport } from "@/bindings";
 import { useOsType } from "../../../hooks/useOsType";
+import { backendErrorMessage } from "@/lib/utils/backendError";
 
 /**
  * Count-only keyboard capture test (macOS).
@@ -12,7 +13,7 @@ import { useOsType } from "../../../hooks/useOsType";
  * flowing while key-down stays at zero.
  */
 export const KeyboardDiagnostic: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const osType = useOsType();
   const [running, setRunning] = useState(false);
   const [report, setReport] = useState<KeyboardDiagnosticReport | null>(null);
@@ -96,7 +97,9 @@ export const KeyboardDiagnostic: React.FC = () => {
       )}
       {error !== null && (
         <p className="text-sm text-error">
-          {t("settings.debug.keyboardDiagnostic.failed", { error })}
+          {t("settings.debug.keyboardDiagnostic.failed", {
+            error: backendErrorMessage(error, t, i18n.language),
+          })}
         </p>
       )}
       {report !== null && (

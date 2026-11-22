@@ -7,13 +7,14 @@ import { Dropdown, SettingContainer } from "@/components/ui";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 import { useSettings } from "../../../hooks/useSettings";
+import { backendErrorMessage } from "@/lib/utils/backendError";
 
 // Per-app style rules: bind a style (a post-processing prompt preset) to an
 // app, e.g. Slack = Short. Rules are stored locally in settings; when any
 // rule exists, the focused app's rule wins and every other app falls back to
 // the Neutral preset.
 export const StyleRules: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { getSetting, refreshSettings, isUpdating } = useSettings();
   const [newApp, setNewApp] = useState("");
   const [newStyle, setNewStyle] = useState("");
@@ -189,7 +190,11 @@ export const StyleRules: React.FC = () => {
           </Button>
         </div>
 
-        {error && <p className="text-sm text-error">{error}</p>}
+        {error && (
+          <p className="text-sm text-error">
+            {backendErrorMessage(error, t, i18n.language)}
+          </p>
+        )}
       </div>
     </SettingContainer>
   );

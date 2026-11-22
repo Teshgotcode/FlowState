@@ -32,3 +32,20 @@ export const promptLabel = (
     ? t(`style.presets.${prompt.id}.name`)
     : t(`transforms.builtIn.${prompt.id}`);
 };
+
+/**
+ * The line shown under a prompt's name. A built-in whose instruction is still
+ * the shipped one (an English LLM prompt, not copy) is summed up in the UI
+ * language; an edited or user-made prompt shows its own text.
+ */
+export const promptSummary = (
+  prompt: Pick<LLMPrompt, "id" | "prompt">,
+  shipped: readonly Pick<LLMPrompt, "id" | "prompt">[] | undefined,
+  t: TFunction,
+): string => {
+  const original = shipped?.find((p) => p.id === prompt.id);
+  if (!original || original.prompt !== prompt.prompt) return prompt.prompt;
+  return prompt.id.startsWith("style_")
+    ? t(`style.presets.${prompt.id}.description`)
+    : t(`transforms.builtInDescription.${prompt.id}`);
+};

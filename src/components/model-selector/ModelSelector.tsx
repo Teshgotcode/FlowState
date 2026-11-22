@@ -40,6 +40,7 @@ const ModelSelector: React.FC<ModelSelectorProps> = ({ onError }) => {
   const modelsLocked = useModelsLocked();
 
   const [modelStatus, setModelStatus] = useState<ModelStatus>("unloaded");
+  // A locale key, so the status follows a language switch.
   const [modelError, setModelError] = useState<string | null>(null);
   const [showModelDropdown, setShowModelDropdown] = useState(false);
   // Track pending model switch for optimistic display
@@ -62,7 +63,7 @@ const ModelSelector: React.FC<ModelSelectorProps> = ({ onError }) => {
           }
         } catch {
           setModelStatus("error");
-          setModelError("Failed to check model status");
+          setModelError("modelSelector.statusCheckFailed");
         }
       } else {
         setModelStatus("none");
@@ -89,7 +90,8 @@ const ModelSelector: React.FC<ModelSelectorProps> = ({ onError }) => {
             break;
           case "loading_failed":
             setModelStatus("error");
-            setModelError(error || "Failed to load model");
+            if (error) console.warn("Model failed to load:", error);
+            setModelError("modelSelector.loadFailed");
             setPendingModelId(null);
             break;
           case "unloaded":
@@ -154,8 +156,8 @@ const ModelSelector: React.FC<ModelSelectorProps> = ({ onError }) => {
     if (!success) {
       setPendingModelId(null);
       setModelStatus("error");
-      setModelError("Failed to switch model");
-      onError?.("Failed to switch model");
+      setModelError("modelSelector.switchFailed");
+      onError?.(t("modelSelector.switchFailed"));
     }
   };
 
@@ -204,7 +206,7 @@ const ModelSelector: React.FC<ModelSelectorProps> = ({ onError }) => {
             })
           : t("modelSelector.loadingGeneric");
       case "error":
-        return modelError || t("modelSelector.modelError");
+        return t(modelError ?? "modelSelector.modelError");
       case "unloaded":
         return currentModelInfo
           ? getTranslatedModelName(currentModelInfo, t)

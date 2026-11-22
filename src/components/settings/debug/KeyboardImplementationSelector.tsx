@@ -5,6 +5,7 @@ import { Dropdown, type DropdownOption } from "../../ui/Dropdown";
 import { useSettings } from "../../../hooks/useSettings";
 import { commands } from "@/bindings";
 import { toast } from "sonner";
+import { backendErrorDetail } from "@/lib/utils/backendError";
 
 const KEYBOARD_IMPLEMENTATION_OPTIONS: DropdownOption[] = [
   { value: "tauri", label: "Tauri Global Shortcut" },
@@ -19,7 +20,7 @@ interface KeyboardImplementationSelectorProps {
 export const KeyboardImplementationSelector: React.FC<
   KeyboardImplementationSelectorProps
 > = ({ descriptionMode = "tooltip", grouped = false }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { getSetting, isUpdating, refreshSettings } = useSettings();
   const currentImplementation =
     getSetting("keyboard_implementation") ?? "tauri";
@@ -35,7 +36,9 @@ export const KeyboardImplementationSelector: React.FC<
           "Failed to update keyboard implementation:",
           result.error,
         );
-        toast.error(String(result.error));
+        toast.error(t("errors.settingSaveFailed"), {
+          description: backendErrorDetail(result.error, t, i18n.language),
+        });
         return;
       }
 
@@ -47,7 +50,9 @@ export const KeyboardImplementationSelector: React.FC<
       await refreshSettings();
     } catch (error) {
       console.error("Failed to update keyboard implementation:", error);
-      toast.error(String(error));
+      toast.error(t("errors.settingSaveFailed"), {
+        description: backendErrorDetail(error, t, i18n.language),
+      });
     }
   };
 

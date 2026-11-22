@@ -9,6 +9,7 @@ import {
 } from "../../i18n";
 import { useSettings } from "@/hooks/useSettings";
 import { cjkSubsetFont } from "@/lib/utils/cjkFont";
+import { languageName } from "@/lib/constants/languages";
 
 interface AppLanguageSelectorProps {
   descriptionMode?: "inline" | "tooltip";
@@ -23,17 +24,23 @@ export const AppLanguageSelector: React.FC<AppLanguageSelectorProps> =
     const currentLanguage = (getSupportedLanguage(settings?.app_language) ||
       i18n.language) as SupportedLanguageCode;
 
-    const languageOptions = SUPPORTED_LANGUAGES.map((lang) => ({
-      value: lang.code,
-      label: (
-        <>
-          <span lang={lang.code} className={cjkSubsetFont(lang.nativeName)}>
-            {lang.nativeName}
-          </span>{" "}
-          ({lang.name})
-        </>
-      ),
-    }));
+    // Endonym first, then the name in the current UI language ("Deutsch
+    // (tysk)" in Norwegian); a language shown in itself needs no gloss.
+    const languageOptions = SUPPORTED_LANGUAGES.map((lang) => {
+      const gloss = languageName(lang.code, i18n.language);
+      return {
+        value: lang.code,
+        label: (
+          <>
+            <span lang={lang.code} className={cjkSubsetFont(lang.nativeName)}>
+              {lang.nativeName}
+            </span>
+            {gloss.toLocaleLowerCase() !==
+              lang.nativeName.toLocaleLowerCase() && ` (${gloss})`}
+          </>
+        ),
+      };
+    });
 
     const handleLanguageChange = (langCode: string) => {
       i18n.changeLanguage(langCode);

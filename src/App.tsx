@@ -59,6 +59,7 @@ import { useSettingsStore } from "./stores/settingsStore";
 import { commands } from "@/bindings";
 import { deleteRetiredModel } from "@/lib/models/retired";
 import { getLanguageDirection, initializeRTL } from "@/lib/utils/rtl";
+import { backendErrorDetail } from "@/lib/utils/backendError";
 
 // flow is first-run onboarding; the rest are single screens for returning users.
 type OnboardingStep =
@@ -238,7 +239,11 @@ function App() {
         });
       } else {
         toast.error(
-          t("errors.recordingFailed", { error: detail ?? "Unknown error" }),
+          t("errors.recordingFailed", {
+            error:
+              backendErrorDetail(detail, t, i18n.language) ??
+              t("errors.unknown"),
+          }),
         );
       }
     });
@@ -256,7 +261,9 @@ function App() {
     const unlisten = listen<string>("navigate-section", (event) => {
       // The payload is a runtime string from the overlay or the tray; an id
       // the sidebar does not know would land on General Settings, so ignore it.
-      if (Object.prototype.hasOwnProperty.call(SECTIONS_CONFIG, event.payload)) {
+      if (
+        Object.prototype.hasOwnProperty.call(SECTIONS_CONFIG, event.payload)
+      ) {
         setCurrentSection(event.payload as SidebarSection);
       }
     });
@@ -281,7 +288,7 @@ function App() {
   useEffect(() => {
     const unlisten = listen<string>("transcription-error", (event) => {
       toast.error(t("errors.transcriptionFailedTitle"), {
-        description: event.payload,
+        description: backendErrorDetail(event.payload, t, i18n.language),
       });
     });
     return () => {
@@ -299,7 +306,11 @@ function App() {
               event.payload.model_name || t("errors.modelLoadFailedUnknown"),
           }),
           {
-            description: event.payload.error,
+            description: backendErrorDetail(
+              event.payload.error,
+              t,
+              i18n.language,
+            ),
           },
         );
       }

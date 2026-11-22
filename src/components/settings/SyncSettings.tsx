@@ -15,6 +15,10 @@ import { SettingsGroup } from "../ui/SettingsGroup";
 import { Switch } from "../ui/Switch";
 import { Button } from "../ui/Button";
 import { PathDisplay } from "../ui/PathDisplay";
+import {
+  backendErrorDetail,
+  backendErrorMessage,
+} from "@/lib/utils/backendError";
 
 /**
  * Sync between your own Macs without a cloud: a folder you pick (iCloud
@@ -87,7 +91,9 @@ export const SyncSettings: React.FC = () => {
         }
         await refresh();
       } else if (manual) {
-        toast.error(result.error);
+        toast.error(t("settings.sync.toasts.syncFailed"), {
+          description: backendErrorDetail(result.error, t, i18n.language),
+        });
       }
     } finally {
       setSyncing(false);
@@ -104,7 +110,9 @@ export const SyncSettings: React.FC = () => {
         setStatus(result.data);
         toast.success(t("settings.sync.toasts.folderSet"));
       } else {
-        toast.error(result.error);
+        toast.error(t("settings.sync.toasts.folderFailed"), {
+          description: backendErrorDetail(result.error, t, i18n.language),
+        });
       }
     } finally {
       setBusy(false);
@@ -120,7 +128,9 @@ export const SyncSettings: React.FC = () => {
         if (enabled) await runSync(true);
       } else {
         toast.error(
-          status?.folder ? result.error : t("settings.sync.toasts.needFolder"),
+          status?.folder
+            ? backendErrorMessage(result.error, t, i18n.language)
+            : t("settings.sync.toasts.needFolder"),
         );
       }
     } finally {
@@ -149,7 +159,9 @@ export const SyncSettings: React.FC = () => {
       if (result.status === "ok") {
         toast.success(t("settings.sync.toasts.exported"));
       } else {
-        toast.error(result.error);
+        toast.error(t("settings.sync.toasts.exportFailed"), {
+          description: backendErrorDetail(result.error, t, i18n.language),
+        });
       }
     } finally {
       setBusy(false);
@@ -182,7 +194,9 @@ export const SyncSettings: React.FC = () => {
         }
         await refresh();
       } else {
-        toast.error(result.error);
+        toast.error(t("settings.sync.toasts.importFailed"), {
+          description: backendErrorDetail(result.error, t, i18n.language),
+        });
       }
     } finally {
       setBusy(false);
@@ -302,7 +316,7 @@ export const SyncSettings: React.FC = () => {
         {status.last_error && (
           <div className="px-4 py-2 text-xs text-danger flex items-center gap-1.5">
             <CloudOff className="w-3.5 h-3.5" />
-            {status.last_error}
+            {backendErrorMessage(status.last_error, t, i18n.language)}
           </div>
         )}
       </SettingsGroup>

@@ -36,6 +36,7 @@ import { OnboardingShell, ScreenHeader, ScreenMain } from "../OnboardingShell";
 import { useOnboardingStore } from "../onboardingStore";
 import { useDownloadWords } from "../DownloadStatus";
 import { languageName } from "@/lib/constants/languages";
+import { translatedCatalogDescription } from "@/lib/utils/modelTranslation";
 import type { CatalogModel, ModelRow, PickRole } from "@/lib/models/catalog";
 import type { useOnboardingModels } from "../useOnboardingModels";
 import { moveModels } from "./modelTransitions";
@@ -302,7 +303,11 @@ export const Model: React.FC<ModelProps> = ({
           {!(dense && showsDownload(id)) && (
             <span {...vt(id, "d")} className="mt-[2px] text-ink-2">
               {role === "extra"
-                ? row.model.description
+                ? translatedCatalogDescription(
+                    row.model.id,
+                    row.model.description,
+                    t,
+                  )
                 : t(`onboarding.model.lines.${ROLE_KEYS[role]}`)}
             </span>
           )}

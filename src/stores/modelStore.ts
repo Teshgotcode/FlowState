@@ -4,6 +4,8 @@ import { produce } from "immer";
 import { listen } from "@tauri-apps/api/event";
 import { commands, type ModelInfo } from "@/bindings";
 import { toast } from "sonner";
+import i18n from "@/i18n";
+import { backendErrorDetail } from "@/lib/utils/backendError";
 
 export interface DownloadProgress {
   model_id: string;
@@ -290,7 +292,9 @@ export const useModelStore = create<ModelsStore>()(
               state.error = error;
             }),
           );
-          toast.error(error);
+          toast.error(i18n.t("errors.modelDownloadFailed"), {
+            description: backendErrorDetail(error, i18n.t, i18n.language),
+          });
         },
       );
 

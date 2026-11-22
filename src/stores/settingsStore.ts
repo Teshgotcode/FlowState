@@ -16,6 +16,7 @@ import type {
 import { commands } from "@/bindings";
 import i18n from "@/i18n";
 import { toast } from "sonner";
+import { backendErrorDetail } from "@/lib/utils/backendError";
 
 interface SettingsStore {
   settings: Settings | null;
@@ -187,9 +188,7 @@ const settingUpdaters: {
   post_process_selected_prompt_id: (value) =>
     commands.setPostProcessSelectedPrompt(value as string),
   post_process_context_prompts: (value) =>
-    commands.updatePostProcessContextPrompts(
-      value as Record<string, string>,
-    ),
+    commands.updatePostProcessContextPrompts(value as Record<string, string>),
   starred_words: (value) => commands.updateStarredWords(value as string[]),
   learned_words: (value) => commands.updateLearnedWords(value as string[]),
   dictionary_sort: (value) => commands.setDictionarySort(value as string),
@@ -219,7 +218,9 @@ const settingUpdaters: {
     if (result.status === "error") {
       // Rejected switches (e.g. mid-recording) roll the dropdown back via the
       // throw below; the toast tells the user why.
-      toast.error(result.error);
+      toast.error(i18n.t("errors.settingSaveFailed"), {
+        description: backendErrorDetail(result.error, i18n.t, i18n.language),
+      });
       throw new Error(result.error);
     }
   },

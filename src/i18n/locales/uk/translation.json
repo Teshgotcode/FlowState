@@ -387,7 +387,13 @@
     "modelUnloaded": "Модель вивантажена",
     "noModelDownloadRequired": "Немає моделі - потрібно завантажити",
     "downloadSpeed": "{{speed}} MB/s",
-    "lockedWhileTranscribing": "Модель можна буде змінити, коли завершиться розшифрування в Історії."
+    "lockedWhileTranscribing": "Модель можна буде змінити, коли завершиться розшифрування в Історії.",
+    "unknownSize": "Unknown size",
+    "downloadingGeneric": "Downloading…",
+    "statusTitle": "Model status: {{status}}",
+    "statusCheckFailed": "Could not check the model",
+    "loadFailed": "The model failed to load",
+    "switchFailed": "Could not switch model"
   },
   "settings": {
     "modelSettings": {
@@ -1015,7 +1021,14 @@
       },
       "logLevel": {
         "title": "Рівень логування",
-        "description": "Встановіть детальність логування"
+        "description": "Встановіть детальність логування",
+        "levels": {
+          "error": "Error",
+          "warn": "Warning",
+          "info": "Info",
+          "debug": "Debug",
+          "trace": "Trace"
+        }
       },
       "liveLogs": {
         "title": "Логи в реальному часі",
@@ -1067,7 +1080,13 @@
       },
       "soundTheme": {
         "label": "Звукова тема",
-        "description": "Оберіть звукову тему для сповіщень про початок і зупинку запису"
+        "description": "Оберіть звукову тему для сповіщень про початок і зупинку запису",
+        "options": {
+          "marimba": "Marimba",
+          "pop": "Pop",
+          "custom": "Custom"
+        },
+        "preview": "Play the sound theme (start, then stop)"
       },
       "wordCorrectionThreshold": {
         "title": "Поріг корекції слів",
@@ -1255,7 +1274,11 @@
         "needFolder": "Pick a shared folder first",
         "exported": "Bundle exported",
         "imported": "Imported {{words}} words, {{snippets}} snippets, {{history}} history entries",
-        "importedConflicts": "{{count}} conflict(s) while importing - both versions were kept"
+        "importedConflicts": "{{count}} conflict(s) while importing - both versions were kept",
+        "syncFailed": "Sync failed",
+        "folderFailed": "That folder cannot be used",
+        "exportFailed": "The bundle could not be exported",
+        "importFailed": "The bundle could not be imported"
       }
     },
     "tab.general": "General",
@@ -1293,7 +1316,11 @@
     "copy": "Копіювати",
     "clear": "Очистити",
     "noOptionsFound": "Опцій не знайдено",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "notAvailable": "Not available",
+    "copyToClipboard": "Copy to clipboard",
+    "moreInformation": "More information",
+    "selectOption": "Select an option…"
   },
   "errors": {
     "settingSaveFailed": "Не вдалося зберегти зміну.",
@@ -1312,7 +1339,28 @@
     "modelLoadFailedUnknown": "невідома модель",
     "pasteFailedTitle": "Не вдалося вставити текст",
     "pasteFailed": "Не вдалося вставити текст до активної програми.",
-    "transcriptionFailedTitle": "Помилка транскрипції"
+    "transcriptionFailedTitle": "Помилка транскрипції",
+    "unknown": "Unknown error",
+    "generic": "Details are in the log.",
+    "modelDownloadFailed": "The model could not be downloaded.",
+    "backend": {
+      "noSyncFolder": "Pick a shared folder first.",
+      "syncOff": "Sync is off. Turn it on first.",
+      "folderMissing": "The folder no longer exists.",
+      "notAFolder": "That is a file, not a folder.",
+      "folderNotWritable": "FlowState cannot write to that folder.",
+      "folderNotReadable": "FlowState cannot open the shared folder.",
+      "notABundle": "That file is not a FlowState bundle.",
+      "bundleTooNew": "The bundle comes from a newer FlowState. Update FlowState first.",
+      "bundleDamaged": "The bundle is damaged or has been changed. Nothing was imported.",
+      "busyRecording": "Wait until the recording has finished.",
+      "notAMeeting": "Only meetings have speakers to find.",
+      "audioMissing": "The meeting's audio file is missing.",
+      "appRequired": "Enter an app name first.",
+      "diskFull": "The disk is full. Free up some space and try again.",
+      "permissionDenied": "The system refused access. Check FlowState's permissions.",
+      "network": "Could not reach the network. Check the connection and try again."
+    }
   },
   "appLanguage": {
     "title": "Мова інтерфейсу",
@@ -1701,7 +1749,12 @@
     "edit": "Edit",
     "delete": "Delete",
     "empty": "No transforms yet",
-    "emptyHint": "Make one when you keep rewriting the same thing by hand."
+    "emptyHint": "Make one when you keep rewriting the same thing by hand.",
+    "builtInDescription": {
+      "default_improve_transcriptions": "Fixes spelling, punctuation and numbers, and removes filler words. Keeps your wording and language.",
+      "flowstate_rydd_notatet": "Tidies a note: spelling, punctuation, numbers and filler words. Nothing is rewritten.",
+      "flowstate_mote_punkter": "A short summary, then decisions, action items and open questions."
+    }
   },
   "diktering": {
     "loading": "Reading your history...",
@@ -1756,5 +1809,37 @@
     "tab_transcript": "Transcript",
     "thoughtsPlaceholder": "Type what you think. It is saved onto the meeting when you stop.",
     "summaryLater": "The summary is written when the meeting ends."
+  },
+  "modelDescriptions": {
+    "parakeet-unified-en-0_6b": "Best all-around choice for English dictation",
+    "nemotron-3_5-asr-streaming-0_6b": "Fast and accurate transcription in many European languages",
+    "canary-180m-flash": "Tiny, fast, and runs well on any hardware",
+    "cohere-transcribe-03-2026": "Consistently strong in many languages, best for Greek and Polish",
+    "whisper-medium": "Broadest language support, but may run a bit slow",
+    "Voxtral-Mini-4B-Realtime-2602": "Multilingual, very accurate in Italian and Spanish. Best on Apple Silicon or discrete GPUs",
+    "parakeet-ultra": "Best accuracy across 25 European languages",
+    "parakeet-tdt-0_6b-v3": "Fast and accurate, great overall multilingual pick",
+    "parakeet-tdt-0_6b-v2": "Excellent English only model, runs on any hardware",
+    "Qwen3-ASR-0_6B": "Best for Chinese, Cantonese, and Asian languages with English",
+    "Fun-ASR-MLT-Nano-2512": "Best for Japanese, good at Thai, Indonesian, Malay",
+    "canary-1b-v2": "Most accurate small model for European languages",
+    "canary-qwen-2_5b": "Very accurate English. Slow without a GPU.",
+    "cohere-transcribe-arabic-07-2026": "Best for Arabic and Arabic/English speakers",
+    "Fun-ASR-Nano-2512": "Good for Mandarin, English, Japanese",
+    "gigaam-v3-e2e-ctc": "Russian only.",
+    "gigaam-v3-e2e-rnnt": "Best for Russian dictation. English may be unreliable.",
+    "granite-speech-5_0-470m-turboctc": "Extremely fast English transcription, best on GPU",
+    "granite-speech-4_1-2b": "Accurate with translation support. Best with GPU",
+    "medasr": "For clinicians dictating notes. Poor on general speech",
+    "parakeet-tdt_ctc-110m": "Tiny English model, virtually instant even on CPU",
+    "multitalker-parakeet-streaming-0_6b-v1": "For overlapping speakers in meetings, not for solo dictation",
+    "Qwen3-ASR-1_7B": "Top accuracy across languages. Best on Apple Silicon or a GPU",
+    "SenseVoiceSmall": "Instant Mandarin, Japanese, Korean on any machine. Weak Cantonese",
+    "Voxtral-Mini-3B-2507": "Accurate with translation support. Best on Apple Silicon or a GPU.",
+    "whisper-small": "Wide language support in a relatively small model.",
+    "whisper-large-v3-turbo": "Accurate in many languages. Slow without a GPU",
+    "Breeze-ASR-25": "Taiwan Mandarin with English mixed in. Traditional script, no punctuation",
+    "whisper-large-v3": "Most languages at usable accuracy. Best on Apple Silicon or a GPU.",
+    "lang-id-voxlingua107-ecapa": "Shared spoken-language detector for multilingual transcription models"
   }
 }

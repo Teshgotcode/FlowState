@@ -41,7 +41,11 @@ export const OutputDeviceSelector: React.FC<OutputDeviceSelectorProps> =
 
       const outputDeviceOptions = outputDevices.map((device: AudioDevice) => ({
         value: device.name,
-        label: device.name,
+        // The store's placeholder device is named "Default"; show it in the UI language.
+        label:
+          device.index === "default"
+            ? t("tray.barMicrophoneDefault")
+            : device.name,
       }));
 
       return (

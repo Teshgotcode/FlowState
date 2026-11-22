@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { commands } from "@/bindings";
 import { SettingContainer } from "../../ui/SettingContainer";
 import { PathDisplay } from "../../ui/PathDisplay";
+import { backendErrorMessage } from "@/lib/utils/backendError";
 
 interface LogDirectoryProps {
   descriptionMode?: "tooltip" | "inline";
@@ -13,7 +14,7 @@ export const LogDirectory: React.FC<LogDirectoryProps> = ({
   descriptionMode = "tooltip",
   grouped = false,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [logDir, setLogDir] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -28,11 +29,7 @@ export const LogDirectory: React.FC<LogDirectoryProps> = ({
           setError(result.error);
         }
       } catch (err) {
-        const errorMessage =
-          err && typeof err === "object" && "message" in err
-            ? String(err.message)
-            : "Failed to load log directory";
-        setError(errorMessage);
+        setError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoading(false);
       }
@@ -64,7 +61,9 @@ export const LogDirectory: React.FC<LogDirectoryProps> = ({
         </div>
       ) : error ? (
         <div className="p-3 bg-error-wash border border-transparent rounded text-xs text-error">
-          {t("errors.loadDirectory", { error })}
+          {t("errors.loadDirectory", {
+            error: backendErrorMessage(error, t, i18n.language),
+          })}
         </div>
       ) : (
         <PathDisplay path={logDir} onOpen={handleOpen} disabled={!logDir} />
