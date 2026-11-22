@@ -5,6 +5,7 @@ import { Check, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { commands, type LLMPrompt } from "@/bindings";
 import { Card, EmptyState, Page, PageHeader } from "@/components/hub/Primitives";
 import { useSettings } from "@/hooks/useSettings";
+import { promptLabel } from "@/lib/utils/promptLabel";
 
 /**
  * Transforms: named instructions that rewrite a dictation after it lands, on
@@ -164,7 +165,7 @@ export const TransformsPage: React.FC = () => {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-[8px]">
                   <p className="truncate text-[15px] font-[600] text-text">
-                    {prompt.name}
+                    {promptLabel(prompt, t)}
                   </p>
                   {prompt.id === activeId && (
                     <span className="flex shrink-0 items-center gap-[4px] rounded-[6px] bg-background-ui px-[6px] py-[2px] text-[11px] font-[600] text-on-accent">

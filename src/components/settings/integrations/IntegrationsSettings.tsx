@@ -11,12 +11,12 @@ import { copyToClipboard } from "../history/clipboard";
  * path: it is pasted into an agent that runs the commands as written, so
  * only the panel around it is translated. */
 const cliTextBlock = (cliPath: string) =>
-  `Jeg bruker FlowState lokalt. Du kan lese møtene mine med disse kommandoene:
+  `I use FlowState locally. You can read my meetings with these commands:
   ${cliPath} meetings --limit 20 --json
   ${cliPath} meeting <id> --json
   ${cliPath} transcript <id> --json
-  ${cliPath} search "<ord>" --json
-Bruk dem når jeg spør om møtene mine. Alt er lokalt.`;
+  ${cliPath} search "<words>" --json
+Use them when I ask about my meetings. Everything is local.`;
 
 export const IntegrationsSettings: React.FC = () => {
   const { t } = useTranslation();

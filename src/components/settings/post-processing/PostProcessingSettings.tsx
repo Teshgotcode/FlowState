@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { RefreshCcw } from "lucide-react";
 import { commands, type PostProcessApiFormat } from "@/bindings";
+import { promptLabel } from "@/lib/utils/promptLabel";
 
 import { Alert } from "../../ui/Alert";
 import {
@@ -302,7 +303,7 @@ const PostProcessingSettingsPromptsComponent: React.FC = () => {
             selectedValue={selectedPromptId || null}
             options={prompts.map((p) => ({
               value: p.id,
-              label: p.name,
+              label: promptLabel(p, t),
             }))}
             onSelect={(value) => handlePromptSelect(value)}
             placeholder={

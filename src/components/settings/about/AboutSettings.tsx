@@ -12,10 +12,6 @@ import { ThemeSelector } from "../ThemeSelector";
 import { AccentSelector } from "../AccentSelector";
 import { LogDirectory } from "../debug";
 
-// Localised brand identity: Norwegian is the default UI language, English is
-// first-class for exchange students and international contributors.
-const TAGLINE_FALLBACK = "Diktering som aldri forlater maskinen.";
-
 export const AboutSettings: React.FC = () => {
   const { t } = useTranslation();
   const [version, setVersion] = useState("");
@@ -38,7 +34,7 @@ export const AboutSettings: React.FC = () => {
     <div className="max-w-3xl w-full mx-auto space-y-6">
       <div>
         <p className="text-sm font-medium text-text">
-          {t("settings.about.tagline", { defaultValue: TAGLINE_FALLBACK })}
+          {t("settings.about.tagline")}
         </p>
       </div>
 
@@ -58,13 +54,8 @@ export const AboutSettings: React.FC = () => {
         <ShowWhatsNewOnUpdate descriptionMode="tooltip" grouped={true} />
 
         <SettingContainer
-          title={t("settings.about.upstream.title", {
-            defaultValue: "Basert på Handy",
-          })}
-          description={t("settings.about.upstream.description", {
-            defaultValue:
-              "FlowState bygger på Handy (MIT) av cjpais og bidragsyterne.",
-          })}
+          title={t("settings.about.upstream.title")}
+          description={t("settings.about.upstream.description")}
           grouped={true}
         >
           <Button

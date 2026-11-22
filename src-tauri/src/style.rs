@@ -1,7 +1,7 @@
 //! Tone/style handling for dictation post-processing.
 //!
-//! A "style" is a post-processing prompt preset (Nøytral, Formell, Kort,
-//! E-post, Notat, Kode-kommentar) living entirely in local settings — no
+//! A "style" is a post-processing prompt preset (Neutral, Formal, Short,
+//! Email, Note, Code comment) living entirely in local settings — no
 //! network. The active style is resolved per dictation: a per-app rule for
 //! the focused app wins; once any rule is configured, apps without a rule
 //! fall back to the Neutral preset. With no rules at all, the globally

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Trash2 } from "lucide-react";
 import { commands } from "@/bindings";
+import { promptLabel } from "@/lib/utils/promptLabel";
 import { Dropdown, SettingContainer } from "@/components/ui";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
@@ -24,7 +25,7 @@ export const StyleRules: React.FC = () => {
 
   const styleOptions = prompts.map((p) => ({
     value: p.id,
-    label: p.name,
+    label: promptLabel(p, t),
   }));
 
   const handleCapture = async () => {

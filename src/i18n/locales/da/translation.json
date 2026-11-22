@@ -1660,6 +1660,11 @@
     "localOnly": "Everything happens on this machine. Nothing is sent out."
   },
   "transforms": {
+    "builtIn": {
+      "default_improve_transcriptions": "Improve transcriptions",
+      "flowstate_rydd_notatet": "Clean up note",
+      "flowstate_mote_punkter": "Meeting notes"
+    },
     "subtitle": "Saved instructions that rewrite a dictation after it lands.",
     "library": "Your transforms",
     "new": "New transform",

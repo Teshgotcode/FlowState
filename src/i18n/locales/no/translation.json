@@ -1660,6 +1660,11 @@
     "localOnly": "Alt skjer på denne maskinen. Ingenting sendes ut."
   },
   "transforms": {
+    "builtIn": {
+      "default_improve_transcriptions": "Forbedre transkripsjoner",
+      "flowstate_rydd_notatet": "Rydd notatet",
+      "flowstate_mote_punkter": "Møtepunkter"
+    },
     "subtitle": "Lagrede instrukser som skriver om dikteringen etter at den er ferdig.",
     "library": "Dine transforms",
     "new": "Ny transform",

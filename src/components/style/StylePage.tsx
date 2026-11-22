@@ -5,6 +5,7 @@ import { Page, PageHeader } from "@/components/hub/Primitives";
 import { FillerWordRemoval } from "@/components/settings/FillerWordRemoval";
 import { StyleRules } from "@/components/settings/post-processing/StyleRules";
 import { useSettings } from "@/hooks/useSettings";
+import { promptLabel } from "@/lib/utils/promptLabel";
 
 /** The built-in presets, in the order the page shows them. Ids come from the
  * backend's default prompts; a user's own prompt is listed after these. */
@@ -97,7 +98,7 @@ export const StylePage: React.FC = () => {
               }`}
             >
               <span className="flex items-center gap-[6px] text-[13px] font-[600] text-text">
-                {t(`style.presets.${prompt.id}.name`, prompt.name)}
+                {promptLabel(prompt, t)}
                 {active && <Check size={13} className="text-logo-primary" />}
               </span>
               <span className="text-[12px] leading-[18px] text-ink-2">
