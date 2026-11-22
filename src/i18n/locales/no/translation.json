@@ -63,13 +63,13 @@
     "settings": "Innstillinger",
     "library": "Bibliotek",
     "system": "System",
-    "notetaker": "Notetaker",
+    "notetaker": "Møter",
     "dictionary": "Ordbok",
-    "snippets": "Snippets",
+    "snippets": "Tekstmaler",
     "style": "Stil",
     "scratchpad": "Hurtignotat",
     "help": "Hjelp",
-    "transforms": "Transforms",
+    "transforms": "Omskrivinger",
     "promoTitle": "Kom i gang",
     "promoShortcuts": "Sett opp snarveier",
     "localModel": "Lokal modell",
@@ -287,8 +287,8 @@
   },
   "modelTable": {
     "tags": {
-      "preview": "Live-forhåndsvisning",
-      "previewTitle": "Viser ordene dine i Live-overlegget mens du snakker, og skriver dem ut når du slutter",
+      "preview": "Sanntidsvisning",
+      "previewTitle": "Viser ordene dine i sanntidsoverlegget mens du snakker, og skriver dem ut når du slutter",
       "translate": "Oversetter",
       "translateTitle": "Kan gjøre det du sier om til engelsk tekst. Slå det på i innstillingene"
     },
@@ -324,7 +324,7 @@
         "3": "Ordene dine kommer nesten med én gang",
         "4": "Ordene dine kommer med én gang"
       },
-      "speedPreview": "{{meaning}}, med live-forhåndsvisning mens du snakker",
+      "speedPreview": "{{meaning}}, med sanntidsvisning mens du snakker",
       "untimed": "Vi har ikke målt hvor rask den er ennå",
       "underSeconds": "under {{max}} s",
       "betweenSeconds": "{{min}} til {{max}} s",
@@ -352,11 +352,11 @@
       "4": "Svært rask, ordene kommer med én gang"
     },
     "speedWordsPreview": {
-      "0": "Svært treg, med live-forhåndsvisning mens du snakker",
-      "1": "Treg, med live-forhåndsvisning mens du snakker",
-      "2": "Middels, med live-forhåndsvisning mens du snakker",
-      "3": "Rask, med live-forhåndsvisning mens du snakker",
-      "4": "Svært rask, med live-forhåndsvisning mens du snakker"
+      "0": "Svært treg, med sanntidsvisning mens du snakker",
+      "1": "Treg, med sanntidsvisning mens du snakker",
+      "2": "Middels, med sanntidsvisning mens du snakker",
+      "3": "Rask, med sanntidsvisning mens du snakker",
+      "4": "Svært rask, med sanntidsvisning mens du snakker"
     },
     "missingLanguage": "Savner du et språk?",
     "allLanguages": "Alle",
@@ -373,7 +373,7 @@
   },
   "modelSelector": {
     "custom": "Egendefinert",
-    "streaming": "Streaming",
+    "streaming": "Strømming",
     "active": "Aktiv",
     "noModelsAvailable": "Ingen modeller tilgjengelig",
     "verifying": "Kontrollerer {{modelName}}...",
@@ -436,18 +436,18 @@
       },
       "language": {
         "title": "Språk",
-        "description": "Velg språk for talegjenkjenning. Auto finner språket automatisk. Et fast språk kan gi bedre nøyaktighet.",
+        "description": "Velg språk for talegjenkjenning. Automatisk finner språket selv. Et fast språk kan gi bedre nøyaktighet.",
         "searchPlaceholder": "Søk etter språk...",
         "noResults": "Ingen språk funnet",
-        "auto": "Auto",
+        "auto": "Automatisk",
         "autoUnavailable": {
-          "title": "Auto er slått av",
+          "title": "Automatisk er slått av",
           "oneLanguage": "Bare ett av språkene dine fungerer med denne modellen",
           "undetectable": "Ikke tilgjengelig med {{languages}}",
           "noMatch": "Ingen av språkene dine fungerer med denne modellen"
         },
-        "detectorMissingTitle": "Auto trenger en egen nedlasting",
-        "detectorMissing": "Denne modellen kan ikke avgjøre hvilket språk du snakker. Auto trenger en liten språkdetektor for å finne det ut",
+        "detectorMissingTitle": "Automatisk språkvalg trenger en egen nedlasting",
+        "detectorMissing": "Denne modellen kan ikke avgjøre hvilket språk du snakker. Automatisk språkvalg trenger en liten språkdetektor for å finne det ut",
         "stopDetectorDownload": "Stopp nedlastingen av språkdetektoren"
       },
       "preferredLanguages": {
@@ -460,8 +460,8 @@
         "title": "Slik fungerer snarveien",
         "description": "Velg hvordan transkriberingssnarveien starter og stopper opptaket.",
         "options": {
-          "holdOrToggle": "Auto",
-          "pushToTalk": "Hold",
+          "holdOrToggle": "Automatisk",
+          "pushToTalk": "Hold inne",
           "toggle": "Veksle"
         },
         "descriptions": {
@@ -471,7 +471,7 @@
         }
       },
       "mousePtt": {
-        "title": "Mus som push-to-talk",
+        "title": "Snakk mens du holder en museknapp",
         "description": "Hold en museknapp for å ta opp, slipp for å transkribere - som tastatursnarveien. Klikket sendes ikke videre til andre apper.",
         "options": {
           "off": "Av",
@@ -501,7 +501,7 @@
       "liveEmpty": "Ordene dukker opp her etter hvert som møtet pågår.",
       "jumpToBottom": "Hopp til bunnen",
       "reminderTitle": "Møtevarsel",
-      "reminderDescription": "Vis en diskret «pågår fortsatt»-prompt med stoppknapp ved siden av møtebaren når økten har pågått så lenge.",
+      "reminderDescription": "Vis en diskret «pågår fortsatt»-melding med stoppknapp ved siden av møtebaren når økten har pågått så lenge.",
       "reminderOff": "Av",
       "reminderMin30": "30 minutter",
       "reminderHour1": "1 time",
@@ -614,10 +614,10 @@
       "acceleration": {
         "transcribe": {
           "title": "Maskinvareakselerasjon",
-          "description": "Velg maskinvaren som brukes til transkripsjon. Auto bruker GPU-en når den er tilgjengelig og faller tilbake til CPU-en."
+          "description": "Velg maskinvaren som brukes til transkripsjon. Automatisk bruker GPU-en når den er tilgjengelig og faller tilbake til CPU-en."
         },
         "gpuDevice": {
-          "auto": "Auto"
+          "auto": "Automatisk"
         }
       },
       "startHidden": {
@@ -635,11 +635,11 @@
       "overlay": {
         "style": {
           "title": "Overlegg",
-          "description": "Velg opptaksoverlegget: Ingen skjuler det, Minimal viser en liten pille, Live viser teksten mens du snakker (kun modeller med streaming-støtte, se Streaming-merket i modellvelgeren). På Linux anbefales «Ingen».",
+          "description": "Velg opptaksoverlegget: Ingen skjuler det, Minimal viser en liten pille, Sanntid viser teksten mens du snakker (kun modeller med strømmestøtte, se Strømming-merket i modellvelgeren). På Linux anbefales «Ingen».",
           "options": {
             "none": "Ingen",
             "minimal": "Minimal",
-            "live": "Live"
+            "live": "Sanntid"
           }
         },
         "position": {
@@ -680,9 +680,9 @@
       },
       "typingTool": {
         "title": "Skriveverktøy",
-        "description": "Velg hvilket skriveverktøy Linux skal bruke for Direkte. Auto velger det beste verktøyet for systemet ditt.",
+        "description": "Velg hvilket skriveverktøy Linux skal bruke for Direkte. Automatisk velger det beste verktøyet for systemet ditt.",
         "options": {
-          "auto": "Auto (anbefalt)"
+          "auto": "Automatisk (anbefalt)"
         }
       },
       "clipboardHandling": {
@@ -771,15 +771,15 @@
       },
       "voiceActivityDetection": {
         "title": "Taleaktivitetsdeteksjon",
-        "description": "Filtrerer bort stillheten fra opptaket. Modeller med streaming-støtte bruker en lengre VAD-hale. Slår du av VAD, blir alt tatt opp rått uten filtrering."
+        "description": "Filtrerer bort stillheten fra opptaket. Modeller med strømmestøtte bruker en lengre VAD-hale. Slår du av VAD, blir alt tatt opp rått uten filtrering."
       },
       "longFormChunking": {
         "title": "Deling av lange opptak",
         "description": "Deler lange opptak ved naturlige pauser før transkripsjonen. Det gir vanligvis bedre resultat. Transkriberte filer og lange ny-transkripsjoner blir alltid delt."
       },
       "languageDetection": {
-        "title": "Begrens Auto til språkene mine",
-        "description": "Auto velger bare blant de foretrukne språkene dine, ved hjelp av en liten språkdetektor. Slå dette på hvis Auto stadig velger et språk du ikke snakker",
+        "title": "Begrens automatisk språkvalg til språkene mine",
+        "description": "Automatisk språkvalg velger bare blant de foretrukne språkene dine, ved hjelp av en liten språkdetektor. Slå dette på hvis det stadig velger et språk du ikke snakker",
         "downloadHint": "Å slå dette på laster ned en liten språkdetektor",
         "downloadingHint": "Laster ned språkdetektoren. Slå dette av for å avbryte"
       },
@@ -811,7 +811,7 @@
       },
       "share": {
         "title": "Del ordbok",
-        "description": "Eksporter ordboken, snippets og ES-fagordene som én JSON-fil du kan sende til kullet. Import slår sammen uten å overskrive dine egne oppføringer.",
+        "description": "Eksporter ordboken, tekstmalene og ES-fagordene som én JSON-fil du kan sende til kullet. Importen slår sammen uten å overskrive dine egne oppføringer.",
         "nameLabel": "Navn",
         "namePlaceholder": "f.eks. Kullet 2025",
         "import": "Importer",
@@ -819,8 +819,8 @@
         "exportFileName": "flowstate-ordbok-{{date}}",
         "exportSaved": "Ordboken delt som «{{name}}»",
         "exportFailed": "Kunne ikke eksportere ordboken",
-        "importAdded": "La til {{words}} ord og {{snippets}} snippets",
-        "importSkipped": "Hoppet over {{words}} duplikatord og {{snippets}} snippets som finnes fra før",
+        "importAdded": "La til {{words}} ord og {{snippets}} tekstmaler",
+        "importSkipped": "Hoppet over {{words}} duplikatord og {{snippets}} tekstmaler som finnes fra før",
         "importConflicts": "Beholdt din versjon av: {{triggers}}",
         "importEmpty": "Filen inneholder ingen ordbok",
         "importReadFailed": "Kunne ikke lese filen",
@@ -871,32 +871,32 @@
         }
       },
       "prompts": {
-        "title": "Prompt",
+        "title": "Instruks",
         "selectedPrompt": {
-          "title": "Valgt prompt",
-          "description": "Velg en mal som forbedrer transkripsjonene, eller lag en ny. Bruk ${output} i prompten der du vil ha transkripsjonen."
+          "title": "Valgt instruks",
+          "description": "Velg en instruks som forbedrer transkripsjonene, eller lag en ny. Bruk ${output} i instruksen der du vil ha transkripsjonen."
         },
-        "noPrompts": "Ingen prompts tilgjengelig",
-        "selectPrompt": "Velg en prompt",
-        "createNew": "Opprett ny prompt",
-        "promptLabel": "Promptnavn",
-        "promptLabelPlaceholder": "Skriv inn promptnavn",
-        "promptInstructions": "Promptinstruksjoner",
+        "noPrompts": "Ingen instrukser tilgjengelig",
+        "selectPrompt": "Velg en instruks",
+        "createNew": "Opprett ny instruks",
+        "promptLabel": "Navn på instruksen",
+        "promptLabelPlaceholder": "Skriv inn et navn",
+        "promptInstructions": "Instruks",
         "promptInstructionsPlaceholder": "Skriv instruksjonene som skal kjøres etter transkripsjonen. Eksempel: Forbedre grammatikk og klarhet i følgende tekst: ${output}",
-        "promptTip": "Tips: Bruk <code>${output}</code> for å sette inn den transkriberte teksten i prompten din.",
-        "updatePrompt": "Oppdater prompt",
-        "deletePrompt": "Slett prompt",
-        "createPrompt": "Opprett prompt",
+        "promptTip": "Tips: Bruk <code>${output}</code> for å sette inn den transkriberte teksten i instruksen.",
+        "updatePrompt": "Oppdater instruks",
+        "deletePrompt": "Slett instruks",
+        "createPrompt": "Opprett instruks",
         "cancel": "Avbryt",
-        "selectToEdit": "Velg en prompt ovenfor for å se og redigere detaljene.",
-        "createFirst": "Trykk «Opprett ny prompt» ovenfor for å lage din første etterbehandlingsprompt."
+        "selectToEdit": "Velg en instruks ovenfor for å se og redigere detaljene.",
+        "createFirst": "Trykk «Opprett ny instruks» ovenfor for å lage din første instruks for etterbehandling."
       },
       "styleRules": {
         "groupTitle": "Stiler per app",
         "title": "App-regler",
         "description": "Knytt en stil til en app: når appen er i fokus, brukes regelen. Så snart minst én regel finnes, får apper uten regel stilen Nøytral.",
         "empty": "Ingen regler ennå. Eksempel: Slack = Kort.",
-        "appPlaceholder": "App-navn eller bundle-id (f.eks. Slack)",
+        "appPlaceholder": "Appnavn eller pakke-ID (f.eks. Slack)",
         "useCurrentApp": "Bruk appen i fokus",
         "style": "Stil",
         "addRule": "Legg til regel",
@@ -1033,7 +1033,7 @@
       "liveLogs": {
         "title": "Logger i sanntid",
         "description": "Viser appens logger i sanntid, slik at du kan feilsøke uten å åpne loggfilen. Bare logger som kommer mens panelet er åpent, vises. Følger loggnivåinnstillingen over.",
-        "live": "Live",
+        "live": "Direkte",
         "paused": "Satt på pause",
         "pause": "Pause",
         "resume": "Fortsett",
@@ -1142,7 +1142,7 @@
       },
       "holdThreshold": {
         "title": "Terskel for hold",
-        "description": "Kun i Auto-modus: hvor lenge (i millisekunder) snarveien må holdes inne før det teller som hold i stedet for trykk. Senk verdien hvis korte hold gjør at opptaket blir stående på. Øk den hvis bevisste trykk tolkes som hold."
+        "description": "Kun i automatisk modus: hvor lenge (i millisekunder) snarveien må holdes inne før det teller som hold i stedet for trykk. Senk verdien hvis korte hold gjør at opptaket blir stående på. Øk den hvis bevisste trykk tolkes som hold."
       },
       "reliablePaste": {
         "title": "Pålitelig innliming (beta)",
@@ -1226,7 +1226,7 @@
       "title": "Synk mellom maskinene dine",
       "enabled": {
         "title": "Synk på",
-        "description": "Hold ordbok, snippets og (valgfritt) historikk lik på egne Macer - uten konto og uten skyserver."
+        "description": "Hold ordboken, tekstmalene og (valgfritt) historikken lik på dine egne Macer - uten konto og uten skyserver."
       },
       "explain": {
         "offline": "Alt er ren filkopi via en mappe du velger (iCloud Drive, Dropbox, OneDrive eller USB), så det fungerer offline og på skolenett der maskiner ikke kan nå hverandre.",
@@ -1249,7 +1249,7 @@
         "last": "Sist synket {{time}}",
         "never": "Aldri synket"
       },
-      "counts": "{{words}} ord · {{snippets}} snippets",
+      "counts": "{{words}} ord · {{snippets}} tekstmaler",
       "bundle": {
         "title": "FlowState-bunt",
         "description": "En forseglet zip du kan ta med til den andre Macen (AirDrop, USB) når det ikke finnes en delt mappe.",
@@ -1264,7 +1264,7 @@
         "description": "Når begge maskiner endret samme oppføring, bevares begge versjoner og hendelsen logges her. Ingenting går stille tapt.",
         "none": "Ingen konflikter hittil.",
         "word": "Ordboksord «{{key}}»",
-        "snippet": "Snippet «{{key}}»",
+        "snippet": "Tekstmal «{{key}}»",
         "device": "Fra {{device}}"
       },
       "toasts": {
@@ -1273,7 +1273,7 @@
         "folderSet": "Delt mappe satt",
         "needFolder": "Velg en delt mappe først",
         "exported": "Bunt eksportert",
-        "imported": "Importerte {{words}} ord, {{snippets}} snippets, {{history}} historikkoppføringer",
+        "imported": "Importerte {{words}} ord, {{snippets}} tekstmaler og {{history}} historikkoppføringer",
         "importedConflicts": "{{count}} konflikt(er) under import - begge versjoner ble bevart",
         "syncFailed": "Synkroniseringen mislyktes",
         "folderFailed": "Den mappen kan ikke brukes",
@@ -1407,7 +1407,7 @@
     "noMicSound": "Ingen lyd fra mikrofonen",
     "language": {
       "menuTitle": "Språk",
-      "auto": "Auto"
+      "auto": "Automatisk"
     },
     "style": {
       "menuTitle": "Stil",
@@ -1609,7 +1609,7 @@
     "subtitle": "Møtene du har tatt opp, med lengde og transkripsjon.",
     "emptyTitle": "Ingen møter ennå",
     "emptyBody": "Start et møte fra perlen eller snarveien, så dukker det opp her.",
-    "start": "Start notetaker",
+    "start": "Start møteøkt",
     "today": "I dag",
     "noMeetingsToday": "Ingen møter i dag",
     "refresh": "Oppdater",
@@ -1736,8 +1736,8 @@
       "flowstate_mote_punkter": "Møtepunkter"
     },
     "subtitle": "Lagrede instrukser som skriver om dikteringen etter at den er ferdig.",
-    "library": "Dine transforms",
-    "new": "Ny transform",
+    "library": "Dine omskrivinger",
+    "new": "Ny omskriving",
     "name": "Navn",
     "namePlaceholder": "For eksempel: Kulepunkter",
     "prompt": "Instruks",
@@ -1748,7 +1748,7 @@
     "use": "Bruk",
     "edit": "Rediger",
     "delete": "Slett",
-    "empty": "Ingen transforms ennå",
+    "empty": "Ingen omskrivinger ennå",
     "emptyHint": "Lag en når du skriver om det samme for hånd gang på gang.",
     "builtInDescription": {
       "default_improve_transcriptions": "Retter stavemåte, tegnsetting og tall, og fjerner fyllord. Beholder ordlyden og språket ditt.",
@@ -1794,7 +1794,7 @@
       "title": "Ser ut som et møte",
       "body": "En annen app bruker mikrofonen. Vil du ta opp?",
       "bodyApp": "{{app}} bruker mikrofonen. Vil du ta opp?",
-      "start": "Start notetaker",
+      "start": "Start møteøkt",
       "dismiss": "Ikke nå"
     }
   },

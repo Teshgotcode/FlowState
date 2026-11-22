@@ -749,11 +749,11 @@
       },
       "snippets": {
         "title": "Snippets",
-        "description": "Say a trigger word (e.g. \"signatur\") and the dictation gets the full expansion instead. Triggers only match whole words.",
+        "description": "Say a trigger word (e.g. \"signature\") and the dictation gets the full expansion instead. Triggers only match whole words.",
         "triggerLabel": "Trigger",
-        "triggerPlaceholder": "signatur",
+        "triggerPlaceholder": "signature",
         "expansionLabel": "Expansion",
-        "expansionPlaceholder": "Med vennlig hilsen…",
+        "expansionPlaceholder": "Best regards…",
         "caseSensitive": "Case sensitive",
         "add": "Add",
         "remove": "Remove snippet",
@@ -797,7 +797,7 @@
       },
       "voiceCommands": {
         "title": "Spoken Punctuation & Emoji",
-        "description": "Dictate punctuation and emoji by name - \"komma\", \"ny linje\", \"smilefjes\" - and they are inserted as characters. Norwegian and English only; words that are part of a sentence are left alone."
+        "description": "Dictate punctuation and emoji by name - \"comma\", \"new line\", \"smiley face\" - and they are inserted as characters. Norwegian and English only; words that are part of a sentence are left alone."
       },
       "chineseScript": {
         "title": "Chinese Script",
