@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../ui/Button";
 import { Radio } from "../../ui/Radio";
@@ -18,10 +18,6 @@ import { modelMatchesLanguage } from "@handy-computer/models";
 import { getSupportedLanguage } from "@/i18n";
 import { languageList } from "@/lib/constants/languages";
 import { useSettings } from "@/hooks/useSettings";
-import {
-  installEsPackage,
-  isEsPackageInstalled,
-} from "@/lib/constants/esPackage";
 
 interface WelcomeProps {
   progress: { index: number; count: number };
@@ -31,7 +27,7 @@ interface WelcomeProps {
 /** Screen 1: greeting, spoken languages, and Chinese script. */
 export const Welcome: React.FC<WelcomeProps> = ({ progress, onContinue }) => {
   const { t, i18n } = useTranslation();
-  const { settings, updateSetting } = useSettings();
+  const { updateSetting } = useSettings();
   const { languages, script, modelId, preview, set } = useOnboardingStore();
   const picker = useLanguagePicker({
     languages,
@@ -46,8 +42,6 @@ export const Welcome: React.FC<WelcomeProps> = ({ progress, onContinue }) => {
       });
     },
   });
-  const [esInstalling, setEsInstalling] = useState(false);
-  const [esOpen, setEsOpen] = useState(false);
   useEffect(() => {
     const id = setTimeout(
       () => picker.inputRef.current?.focus({ preventScroll: true }),
@@ -72,26 +66,6 @@ export const Welcome: React.FC<WelcomeProps> = ({ progress, onContinue }) => {
   // What the menus are in right now (a preview never writes the setting).
   const uiLanguage = getSupportedLanguage(ui) || "en";
 
-  /* ---------- the built-in ES package (one click, first run) ---------- */
-  const customWords = settings?.custom_words ?? [];
-  const snippets = settings?.snippets ?? [];
-  const esInstalled = isEsPackageInstalled(customWords, snippets);
-  // Offered where it makes sense: Norwegian UI or spoken Norwegian.
-  const showEsPackage =
-    uiLanguage === "no" || languages.includes("nb") || languages.includes("nn");
-  const installEs = async () => {
-    // One click: the ES package merges into the dictionary and snippets
-    // (nothing the user already has is overwritten). A preview never writes.
-    if (preview || esInstalling) return;
-    setEsInstalling(true);
-    try {
-      const merged = installEsPackage(customWords, snippets);
-      await updateSetting("custom_words", merged.words);
-      await updateSetting("snippets", merged.snippets);
-    } finally {
-      setEsInstalling(false);
-    }
-  };
   const changeUiLanguage = (code: string) => {
     i18n.changeLanguage(code);
     if (!preview) updateSetting("app_language", code);
@@ -187,56 +161,6 @@ export const Welcome: React.FC<WelcomeProps> = ({ progress, onContinue }) => {
                   </button>
                 );
               })}
-            </div>
-          </div>
-        )}
-
-        {showEsPackage && (
-          <div className="w-full animate-rise pt-[12px] text-start">
-            <div className="rounded-control border-[1.5px] border-line-strong bg-background p-[10px]">
-              <div className="flex items-center justify-between gap-[12px]">
-                <div className="min-w-0">
-                  <p className="m-0 text-small font-semibold text-text">
-                    {t("onboarding.welcome.es.title")}
-                  </p>
-                  <p className="m-0 text-small text-ink-3">
-                    {t("onboarding.welcome.es.description")}
-                  </p>
-                  <button
-                    type="button"
-                    aria-expanded={esOpen}
-                    onClick={() => setEsOpen(!esOpen)}
-                    className="mt-[2px] cursor-pointer p-0 text-small font-semibold text-plum underline underline-offset-2"
-                  >
-                    {t(
-                      esOpen
-                        ? "onboarding.welcome.es.learnLess"
-                        : "onboarding.welcome.es.learnMore",
-                    )}
-                  </button>
-                </div>
-                <Button
-                  variant={esInstalled ? "secondary" : "primary"}
-                  size="sm"
-                  className="shrink-0 whitespace-nowrap"
-                  disabled={esInstalled || esInstalling}
-                  onClick={() => void installEs()}
-                >
-                  {esInstalled
-                    ? t("onboarding.welcome.es.enabled")
-                    : t("onboarding.welcome.es.enable")}
-                </Button>
-              </div>
-              {esOpen && (
-                <ul className="mt-[8px] mb-0 flex list-disc flex-col gap-[4px] border-t border-line ps-[18px] pt-[8px] text-small text-ink-2">
-                  <li>{t("onboarding.welcome.es.detailTerms")}</li>
-                  <li>{t("onboarding.welcome.es.detailNames")}</li>
-                  <li>{t("onboarding.welcome.es.detailSnippets")}</li>
-                  <li className="text-ink-3">
-                    {t("onboarding.welcome.es.detailWhere")}
-                  </li>
-                </ul>
-              )}
             </div>
           </div>
         )}

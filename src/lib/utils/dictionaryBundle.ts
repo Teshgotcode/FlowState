@@ -2,9 +2,9 @@ import type { Snippet } from "@/bindings";
 
 /**
  * A shared dictionary bundle: one JSON file a student can hand to a classmate
- * ("kullet"). It carries the custom dictionary, the snippets and the ES
- * subject words, labelled with a name and an export date. Importing merges
- * without ever overwriting what the recipient already has.
+ * ("kullet"). It carries the custom dictionary and the snippets, labelled
+ * with a name and an export date. Importing merges without ever overwriting
+ * what the recipient already has.
  */
 export const BUNDLE_FORMAT = "flowstate-dictionary-bundle";
 export const BUNDLE_VERSION = 1;
@@ -18,8 +18,6 @@ export interface DictionaryBundle {
   exported_at: string;
   /** The sender's custom words. */
   dictionary: string[];
-  /** ES subject words carried along so the class shares them too. */
-  es_terms: string[];
   /** The sender's snippets. */
   snippets: Snippet[];
 }
@@ -55,14 +53,12 @@ export const buildDictionaryBundle = (
   name: string,
   customWords: string[],
   snippets: Snippet[],
-  esTerms: string[],
 ): DictionaryBundle => ({
   format: BUNDLE_FORMAT,
   version: BUNDLE_VERSION,
   name: name.trim() || "FlowState",
   exported_at: new Date().toISOString(),
   dictionary: [...customWords],
-  es_terms: [...esTerms],
   snippets: snippets.map((snippet) => ({ ...snippet })),
 });
 
@@ -107,16 +103,10 @@ export const parseDictionaryBundle = (
     : Array.isArray(record.words)
       ? record.words
       : [];
-  const rawEsTerms = Array.isArray(record.es_terms) ? record.es_terms : [];
   const dictionary: string[] = [];
   for (const entry of rawDictionary) {
     const word = normalizeWord(entry);
     if (word) dictionary.push(word);
-  }
-  const esTerms: string[] = [];
-  for (const entry of rawEsTerms) {
-    const word = normalizeWord(entry);
-    if (word) esTerms.push(word);
   }
 
   const rawSnippets = Array.isArray(record.snippets) ? record.snippets : [];
@@ -133,11 +123,7 @@ export const parseDictionaryBundle = (
     });
   }
 
-  if (
-    dictionary.length === 0 &&
-    esTerms.length === 0 &&
-    snippets.length === 0
-  ) {
+  if (dictionary.length === 0 && snippets.length === 0) {
     return { bundle: null, error: { kind: "empty" } };
   }
 
@@ -152,7 +138,6 @@ export const parseDictionaryBundle = (
       exported_at:
         typeof record.exported_at === "string" ? record.exported_at : "",
       dictionary,
-      es_terms: esTerms,
       snippets,
     },
   };
@@ -175,7 +160,7 @@ export const mergeDictionaryBundle = (
   let wordsAdded = 0;
   let wordsSkipped = 0;
 
-  for (const word of [...bundle.dictionary, ...bundle.es_terms]) {
+  for (const word of bundle.dictionary) {
     const normalized = normalizeWord(word);
     if (!normalized) continue;
     const key = normalized.toLowerCase();

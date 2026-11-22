@@ -12,10 +12,9 @@ import { ThemeSelector } from "../ThemeSelector";
 import { AccentSelector } from "../AccentSelector";
 import { LogDirectory } from "../debug";
 
-// ES brand identity, localised: Norwegian is the default UI language, English
-// is first-class for exchange students and international contributors.
+// Localised brand identity: Norwegian is the default UI language, English is
+// first-class for exchange students and international contributors.
 const TAGLINE_FALLBACK = "Diktering som aldri forlater maskinen.";
-const ES_LINE_FALLBACK = "Laget for Entreprenørskolen ved NTNU";
 
 export const AboutSettings: React.FC = () => {
   const { t } = useTranslation();
@@ -40,9 +39,6 @@ export const AboutSettings: React.FC = () => {
       <div>
         <p className="text-sm font-medium text-text">
           {t("settings.about.tagline", { defaultValue: TAGLINE_FALLBACK })}
-        </p>
-        <p className="text-xs text-mid-gray">
-          {t("settings.about.esLine", { defaultValue: ES_LINE_FALLBACK })}
         </p>
       </div>
 

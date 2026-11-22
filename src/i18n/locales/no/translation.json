@@ -143,18 +143,6 @@
         "pickOne": "Velg minst ett språk",
         "weak_one": "{{languages}}: ingen modell hører det godt nok ennå",
         "weak_other": "{{languages}}: ingen modell hører disse godt nok ennå"
-      },
-      "es": {
-        "title": "ES-student? Slå på ES-pakken",
-        "description": "Entreprenørskapstermer, eksempler på forelesere og prosjektnavn med ett klikk - du kan redigere dem i innstillingene.",
-        "enable": "Slå på ES-pakken",
-        "enabled": "Lagt til",
-        "learnMore": "Hva ligger i pakken?",
-        "learnLess": "Skjul",
-        "detailTerms": "Fagord fra entreprenørskap: aksjekapital, break-even, forretningsmodell og rundt seksti flere.",
-        "detailNames": "Eksempel-navn på forelesere og prosjekter, så de skrives riktig første gang.",
-        "detailSnippets": "Snarveier som utvider vanlige forkortelser når du skriver.",
-        "detailWhere": "Alt legges i ordboken din og i snippets, lokalt på denne maskinen. Du kan endre eller fjerne det i Innstillinger."
       }
     },
     "download": {
@@ -810,14 +798,7 @@
         "importReadFailed": "Kunne ikke lese filen",
         "invalidJson": "Filen er ikke gyldig JSON",
         "notBundle": "Filen er ikke en delt ordbok",
-        "unsupportedVersion": "Filen ble laget av en nyere versjon av FlowState",
-        "esTitle": "ES-pakken",
-        "esDescription": "Innebygd pakke med entreprenørskapstermer, eksempler på forelesere og prosjektnavn, og ES-snippets. Ett klikk legger den inn i ordboken; du kan redigere eller fjerne oppføringer etterpå.",
-        "esEnable": "Slå på",
-        "esOn": "På",
-        "esInstalled": "Installert",
-        "esNotInstalled": "Ikke installert",
-        "esApplied": "ES-pakken lagt til: {{words}} ord, {{snippets}} snippets"
+        "unsupportedVersion": "Filen ble laget av en nyere versjon av FlowState"
       }
     },
     "postProcessing": {
@@ -1191,8 +1172,7 @@
         "title": "Basert på Handy",
         "description": "FlowState bygger på Handy (MIT) av cjpais og bidragsyterne."
       },
-      "tagline": "Diktering som aldri forlater maskinen.",
-      "esLine": "Laget for Entreprenørskolen ved NTNU"
+      "tagline": "Diktering som aldri forlater maskinen."
     },
     "integrations": {
       "cli": {

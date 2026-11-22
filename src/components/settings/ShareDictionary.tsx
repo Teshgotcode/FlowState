@@ -14,12 +14,6 @@ import {
   parseDictionaryBundle,
   type BundleParseError,
 } from "@/lib/utils/dictionaryBundle";
-import {
-  ES_PACKAGE_NAME,
-  ES_WORDS,
-  isEsPackageInstalled,
-  installEsPackage,
-} from "@/lib/constants/esPackage";
 
 interface ShareDictionaryProps {
   descriptionMode?: "inline" | "tooltip";
@@ -44,23 +38,20 @@ const parseErrorMessage = (
 
 /**
  * Share the dictionary with the class ("kullet"): one JSON file with the
- * custom words, the snippets and the ES subject words, named and dated. The
- * file never leaves the machine on its own — the user sends it to whoever
- * they want. Importing merges and never overwrites the recipient's own
- * entries; duplicates are counted, conflicts are shown.
+ * custom words and the snippets, named and dated. The file never leaves the
+ * machine on its own — the user sends it to whoever they want. Importing
+ * merges and never overwrites the recipient's own entries; duplicates are
+ * counted, conflicts are shown.
  */
 export const ShareDictionary: React.FC<ShareDictionaryProps> = React.memo(
   ({ descriptionMode = "tooltip", grouped = false }) => {
     const { t } = useTranslation();
     const { getSetting, updateSetting, isUpdating } = useSettings();
     const [shareName, setShareName] = useState("");
-    const [esInstalling, setEsInstalling] = useState(false);
 
     const customWords = getSetting("custom_words") || [];
     const snippets = getSetting("snippets") || [];
-    const esInstalled = isEsPackageInstalled(customWords, snippets);
-    const busy =
-      isUpdating("custom_words") || isUpdating("snippets") || esInstalling;
+    const busy = isUpdating("custom_words") || isUpdating("snippets");
 
     const handleExport = async () => {
       try {
@@ -70,20 +61,7 @@ export const ShareDictionary: React.FC<ShareDictionaryProps> = React.memo(
           filters: [{ name: "JSON", extensions: ["json"] }],
         });
         if (!path) return;
-        // ES subject words travel as their own list so the class can see
-        // which fagord came with the package; they are also in the
-        // dictionary, and import deduplicates them.
-        const esTerms = ES_WORDS.filter((word) =>
-          customWords.some(
-            (existing) => existing.toLowerCase() === word.toLowerCase(),
-          ),
-        );
-        const bundle = buildDictionaryBundle(
-          shareName,
-          customWords,
-          snippets,
-          esTerms,
-        );
+        const bundle = buildDictionaryBundle(shareName, customWords, snippets);
         const result = await commands.exportTextFile(
           path,
           JSON.stringify(bundle, null, 2),
@@ -149,23 +127,6 @@ export const ShareDictionary: React.FC<ShareDictionaryProps> = React.memo(
       }
     };
 
-    const handleInstallEsPackage = async () => {
-      setEsInstalling(true);
-      try {
-        const merged = installEsPackage(customWords, snippets);
-        await updateSetting("custom_words", merged.words);
-        await updateSetting("snippets", merged.snippets);
-        toast.success(
-          t("settings.advanced.share.esApplied", {
-            words: merged.wordsAdded,
-            snippets: merged.snippetsAdded,
-          }),
-        );
-      } finally {
-        setEsInstalling(false);
-      }
-    };
-
     return (
       <>
         <SettingContainer
@@ -202,33 +163,6 @@ export const ShareDictionary: React.FC<ShareDictionaryProps> = React.memo(
               size="sm"
             >
               {t("settings.advanced.share.export")}
-            </Button>
-          </div>
-        </SettingContainer>
-        <SettingContainer
-          title={t("settings.advanced.share.esTitle")}
-          description={t("settings.advanced.share.esDescription")}
-          descriptionMode={descriptionMode}
-          grouped={grouped}
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className="text-sm text-ink-3"
-              data-installed={esInstalled || undefined}
-            >
-              {esInstalled
-                ? t("settings.advanced.share.esInstalled")
-                : t("settings.advanced.share.esNotInstalled")}
-            </span>
-            <Button
-              onClick={() => void handleInstallEsPackage()}
-              disabled={busy || esInstalled}
-              variant={esInstalled ? "secondary" : "primary"}
-              size="sm"
-            >
-              {esInstalled
-                ? t("settings.advanced.share.esOn")
-                : t("settings.advanced.share.esEnable")}
             </Button>
           </div>
         </SettingContainer>

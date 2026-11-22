@@ -4,7 +4,7 @@ Diktering som aldri forlater maskinen.
 
 Trykk en tast, snakk, få teksten der markøren sto. Gratis, åpen kildekode, og alt skjer på maskinen din.
 
-Laget for Entreprenørskolen ved NTNU. FlowState funker for alle som vil diktere på norsk uten å sende lyden til noens server. Appen er en fork av [Handy](https://github.com/cjpais/Handy) av CJ Pais, med norske standarder og ES-ordliste innebygd.
+Laget for Entreprenørskolen ved NTNU. FlowState funker for alle som vil diktere på norsk uten å sende lyden til noens server. Appen er en fork av [Handy](https://github.com/cjpais/Handy) av CJ Pais, med norske standarder.
 
 ## Hvorfor denne i stedet for skytjenestene?
 
@@ -21,7 +21,7 @@ FlowState sender ingenting om deg.
 
 - Norsk grensesnitt (bokmål) følger med, engelsk finnes også.
 - Bokmål og nynorsk støttes av modellene, med automatisk språkdeteksjon.
-- ES-ordlista er forhåndslastet: Entreprenørskolen, Solan, gründer, aksjekapital, kundevalidering, business model canvas og mer. Ordlista kan redigeres i innstillingene, og hjelper modellen med å stave navn og fagtermer riktig.
+- Ordboken starter tom. Legg til egne ord i innstillingene, så staver modellen navn og fagtermer riktig.
 
 ## Modeller
 

@@ -2283,11 +2283,7 @@ mod tests {
 
     #[test]
     fn voice_commands_rewrite_spoken_punctuation() {
-        let mut settings = AppSettings::default();
-        // The seeded ES dictionary fuzzy-corrects part of this sentence
-        // ("linje" reads as "linjeforening"); voice commands are under test
-        // here, not the dictionary.
-        settings.custom_words.clear();
+        let settings = AppSettings::default();
         let result = post_process_transcription_text(
             "Hei komma ny linje Hvordan går det spørsmålstegn".to_string(),
             &settings,

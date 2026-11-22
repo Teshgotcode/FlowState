@@ -923,33 +923,12 @@ fn default_learn_from_corrections() -> bool {
     true
 }
 
-/// FlowState: ES-ordliste forhåndslastet — redigerbar i innstillinger.
 fn default_dictionary_sort() -> String {
     "az".to_string()
 }
 
 fn default_custom_words() -> Vec<String> {
-    vec![
-        "Entreprenørskolen".to_string(),
-        "NTNU".to_string(),
-        "Solan".to_string(),
-        "linjeforening".to_string(),
-        "gründer".to_string(),
-        "entreprenørskap".to_string(),
-        "innovasjonsprosjekt".to_string(),
-        "aksjekapital".to_string(),
-        "aksjeselskap".to_string(),
-        "styringsselskap".to_string(),
-        "stiftelsesmøte".to_string(),
-        "aksjonæravtale".to_string(),
-        "kundevalidering".to_string(),
-        "forretningsmodell".to_string(),
-        "business model canvas".to_string(),
-        "lean startup".to_string(),
-        "pitchdeck".to_string(),
-        "due diligence".to_string(),
-        "vekstkapital".to_string(),
-    ]
+    Vec::new()
 }
 
 /// FlowState: lokal-first standard — Apple Intelligence på ARM64-Mac,
@@ -960,7 +939,7 @@ fn default_custom_words() -> Vec<String> {
 fn default_snippets() -> Vec<Snippet> {
     vec![Snippet {
         trigger: "signatur".to_string(),
-        expansion: "Med vennlig hilsen\nEntreprenørskolen-gründeren".to_string(),
+        expansion: "Med vennlig hilsen\nDitt navn".to_string(),
         case_sensitive: false,
     }]
 }

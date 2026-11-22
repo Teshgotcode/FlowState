@@ -15,12 +15,11 @@ const snippet = (
 // Export → import round trip: a second profile ends up with the same
 // dictionary the first one exported.
 const profileA_words = ["FlowState", "aksjekapital", "Kari Nordmann"];
-const profileA_snippets = [snippet("es", "entreprenørskap")];
+const profileA_snippets = [snippet("mvh", "med vennlig hilsen")];
 const bundle = buildDictionaryBundle(
   "Kullet 2025",
   profileA_words,
   profileA_snippets,
-  ["aksjekapital", "ungdomsbedrift"],
 );
 assert.equal(bundle.format, "flowstate-dictionary-bundle");
 assert.equal(bundle.version, 1);
@@ -31,16 +30,10 @@ const raw = JSON.stringify(bundle);
 const parsed = parseDictionaryBundle(raw);
 assert.ok(parsed.bundle, "round-trip parses");
 const merged = mergeDictionaryBundle([], [], parsed.bundle!);
-assert.deepEqual(merged.words, [
-  "FlowState",
-  "aksjekapital",
-  "Kari Nordmann",
-  "ungdomsbedrift",
-]);
-assert.deepEqual(merged.snippets, [snippet("es", "entreprenørskap")]);
-assert.equal(merged.wordsAdded, 4);
-// "aksjekapital" ships in both dictionary and es_terms: one in-bundle duplicate.
-assert.equal(merged.wordsSkipped, 1);
+assert.deepEqual(merged.words, ["FlowState", "aksjekapital", "Kari Nordmann"]);
+assert.deepEqual(merged.snippets, [snippet("mvh", "med vennlig hilsen")]);
+assert.equal(merged.wordsAdded, 3);
+assert.equal(merged.wordsSkipped, 0);
 assert.equal(merged.snippetsAdded, 1);
 
 // Re-importing the same bundle changes nothing and reports every duplicate.
@@ -52,7 +45,7 @@ const again = mergeDictionaryBundle(
 assert.deepEqual(again.words, merged.words);
 assert.deepEqual(again.snippets, merged.snippets);
 assert.equal(again.wordsAdded, 0);
-assert.equal(again.wordsSkipped, 5);
+assert.equal(again.wordsSkipped, 3);
 assert.equal(again.snippetsAdded, 0);
 assert.equal(again.snippetsSkipped, 1);
 
@@ -60,28 +53,30 @@ assert.equal(again.snippetsSkipped, 1);
 const selfDup = mergeDictionaryBundle([], [], {
   ...parsed.bundle!,
   dictionary: ["omsetning", "Omsetning"],
-  es_terms: ["omsetning"],
-  snippets: [snippet("ub", "ungdomsbedrift"), snippet("UB", "ungdomsbedrift")],
+  snippets: [
+    snippet("mvh", "med vennlig hilsen"),
+    snippet("MVH", "med vennlig hilsen"),
+  ],
 });
 assert.deepEqual(selfDup.words, ["omsetning"]);
 assert.equal(selfDup.wordsAdded, 1);
-assert.equal(selfDup.wordsSkipped, 2);
-assert.deepEqual(selfDup.snippets, [snippet("ub", "ungdomsbedrift")]);
+assert.equal(selfDup.wordsSkipped, 1);
+assert.deepEqual(selfDup.snippets, [snippet("mvh", "med vennlig hilsen")]);
 assert.equal(selfDup.snippetsSkipped, 1);
 
 // A conflicting snippet trigger is skipped, kept as the user wrote it, and
 // reported instead of overwritten.
 const conflict = mergeDictionaryBundle(
   ["aksjekapital"],
-  [snippet("es", "min egen utvidelse")],
+  [snippet("mvh", "min egen utvidelse")],
   {
     ...parsed.bundle!,
     dictionary: ["aksjekapital"],
-    snippets: [snippet("ES", "noe annet")],
+    snippets: [snippet("MVH", "noe annet")],
   },
 );
-assert.deepEqual(conflict.snippets, [snippet("es", "min egen utvidelse")]);
-assert.deepEqual(conflict.conflicts, ["ES"]);
+assert.deepEqual(conflict.snippets, [snippet("mvh", "min egen utvidelse")]);
+assert.deepEqual(conflict.conflicts, ["MVH"]);
 assert.equal(conflict.snippetsAdded, 0);
 assert.equal(conflict.conflicts.length, 1);
 
@@ -114,7 +109,7 @@ const partial = parseDictionaryBundle(
     version: 1,
     dictionary: ["budsjett", 42, "  "],
     snippets: [
-      { trigger: "ue", expansion: "Ungt Entreprenørskap" },
+      { trigger: "mvh", expansion: "Med vennlig hilsen" },
       { bad: 1 },
     ],
   }),

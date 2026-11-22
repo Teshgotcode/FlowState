@@ -80,7 +80,7 @@ FlowState is a cross-platform desktop speech-to-text application built with Taur
 - `commands/` - Tauri command handlers for frontend communication
 - `cli.rs` - CLI argument definitions (clap derive)
 - `shortcut.rs` - Global keyboard shortcut handling
-- `settings.rs` - Application settings management, including the seeded ES word list
+- `settings.rs` - Application settings management
 - `overlay.rs` - Recording overlay window (platform-specific)
 - `signal_handle.rs` - `send_transcription_input()` reusable function
 - `utils.rs` - Platform detection helpers
@@ -137,7 +137,7 @@ Settings are stored using Tauri's store plugin with reactive updates:
 - Audio devices (microphone/output selection)
 - Model preferences (Small/Medium/Turbo/Large Whisper variants)
 - Audio feedback and translation options
-- Custom words (seeded with an ES vocabulary: Entreprenørskolen, gründer, aksjekapital, kundevalidering and more; editable in settings)
+- Custom words (starts empty; editable in settings)
 
 ### Single Instance Architecture
 
@@ -237,7 +237,7 @@ Access debug features: `Cmd+Shift+D` (macOS) or `Ctrl+Shift+D` (Windows/Linux)
 This fork tracks upstream and pulls fixes regularly. Keep that cheap:
 
 - Fetch and merge upstream regularly: `git fetch upstream && git merge upstream/main`
-- Keep ES changes small, focused, and clearly separated (ES defaults in `settings.rs`, the `no` locale, the ES word list, local-first post-processing defaults). Avoid scattering fork edits through shared files; each upstream refactor then lands with small conflicts.
+- Keep ES changes small, focused, and clearly separated (ES defaults in `settings.rs`, the `no` locale, local-first post-processing defaults). Avoid scattering fork edits through shared files; each upstream refactor then lands with small conflicts.
 - Do not rename upstream crate names in `src-tauri/Cargo.toml` / `Cargo.lock` (`handy-recorder`, `handy-cpal`, `handy-keys`, `@handy-computer/models`). They are real dependencies, not brand strings.
 - Brand strings that DO change with the fork: product name FlowState, binary and CLI `flowstate`, bundle id `com.teshgotcode.flowstate`, window titles, `FLOWSTATE_*` env vars.
 - Never use the Solan mascot in code, docs, or assets.

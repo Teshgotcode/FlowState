@@ -143,18 +143,6 @@
         "pickOne": "Vælg mindst ét sprog",
         "weak_one": "{{languages}}: ingen model forstår det godt endnu",
         "weak_other": "{{languages}}: ingen model forstår dem godt endnu"
-      },
-      "es": {
-        "title": "ES-studerende? Slå ES-pakken til",
-        "description": "Iværksættertermer, eksempler på undervisere og projektnavne med ét klik - du kan redigere dem i indstillingerne.",
-        "enable": "Slå ES-pakken til",
-        "enabled": "Tilføjet",
-        "learnMore": "What is in the package?",
-        "learnLess": "Hide",
-        "detailTerms": "Entrepreneurship terms: share capital, break-even, business model and about sixty more.",
-        "detailNames": "Sample lecturer and project names, spelled right the first time.",
-        "detailSnippets": "Shortcuts that expand common abbreviations as you type.",
-        "detailWhere": "Everything goes into your dictionary and snippets, locally on this machine. You can edit or remove it in Settings."
       }
     },
     "download": {
@@ -810,14 +798,7 @@
         "importReadFailed": "Kunne ikke læse filen",
         "invalidJson": "Filen er ikke gyldig JSON",
         "notBundle": "Filen er ikke en delt ordbog",
-        "unsupportedVersion": "Filen blev lavet af en nyere version af FlowState",
-        "esTitle": "ES-pakken",
-        "esDescription": "Indbygget pakke med iværksætterterminologi, eksempler på undervisere og projektnavne samt ES-snippets. ét klikk tilføjer den til ordbogen; redigér eller fjern poster bagefter.",
-        "esEnable": "Slå til",
-        "esOn": "Til",
-        "esInstalled": "Installeret",
-        "esNotInstalled": "Ikke installeret",
-        "esApplied": "ES-pakken tilføjet: {{words}} ord, {{snippets}} snippets"
+        "unsupportedVersion": "Filen blev lavet af en nyere version af FlowState"
       }
     },
     "postProcessing": {
@@ -1191,8 +1172,7 @@
         "title": "Built on Handy",
         "description": "FlowState builds on Handy (MIT) by cjpais and contributors."
       },
-      "tagline": "Dictation that never leaves your machine.",
-      "esLine": "Built for NTNU Entreprenørskolen"
+      "tagline": "Dictation that never leaves your machine."
     },
     "integrations": {
       "cli": {
