@@ -62,7 +62,9 @@ interface OnboardingState extends Persisted {
 const STORAGE_KEY = "handy.onboarding";
 
 const fresh = (): Persisted => ({
-  step: "welcome",
+  // Screen 0 (Intro) holds the English | Norsk choice; a new install must
+  // see it before any other copy.
+  step: STEP_ORDER[0],
   languages: suggestedLanguages(),
   script: suggestedScript(),
   modelId: null,

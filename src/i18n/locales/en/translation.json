@@ -281,7 +281,8 @@
       "anywhereBody": "Hold the shortcut, speak, let go. The text lands at your cursor, in any app.",
       "languageTitle": "Norwegian and English from the start",
       "languageBody": "Both languages are built in. You can add more later.",
-      "cta": "Get started"
+      "cta": "Get started",
+      "languagePicker": "Language"
     }
   },
   "modelTable": {
