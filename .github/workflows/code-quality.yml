@@ -46,7 +46,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Check translation consistency
+      - name: Check translation consistency (all locales, plus en/no UI-language guard)
         run: bun run check:translations
 
       - name: Check model language coverage
@@ -60,6 +60,9 @@ jobs:
 
       - name: Test keyboard utilities
         run: bun run test:keyboard
+
+      - name: Test UI-language utilities
+        run: bun run test:ui-language
 
       - name: Run ESLint
         run: bun run lint

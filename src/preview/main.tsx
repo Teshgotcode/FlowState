@@ -192,10 +192,14 @@ if (!localStorage.getItem("flowstate.notes.v1")) {
 
 const settings = {
   settings_schema_version: 60,
-  onboarding_completed: true,
+  // ?onboarding=1 walks the real first-run flow from screen 0.
+  onboarding_completed: !new URLSearchParams(window.location.search).has(
+    "onboarding",
+  ),
   selected_model: "whisper-large-v3-turbo",
   selected_language: "no",
-  app_language: "no",
+  // ?lang=en previews the English UI; Norwegian is the default.
+  app_language: new URLSearchParams(window.location.search).get("lang") ?? "no",
   translate_to_english: false,
   theme: "light",
   debug_mode: false,
@@ -257,6 +261,12 @@ type Handler = (args: Record<string, unknown>) => unknown;
 
 const handlers: Record<string, Handler> = {
   get_app_settings: () => settings,
+  // The fixture's prompts stand in for the shipped built-ins, so untouched
+  // ones render their UI-language summary as in the real app.
+  get_default_settings: () => ({
+    ...settings,
+    post_process_prompts: settings.post_process_prompts.map((p) => ({ ...p })),
+  }),
   add_post_process_prompt: ({ name, prompt }: Record<string, any>) => {
     const item = { id: `p${Date.now()}`, name, prompt };
     settings.post_process_prompts.push(item);
@@ -320,6 +330,10 @@ const handlers: Record<string, Handler> = {
   },
   get_retired_models: () => [],
   change_theme_setting: () => null,
+  change_app_language_setting: (args: Record<string, unknown>) => {
+    settings.app_language = String(args.language);
+    return null;
+  },
   get_windows_microphone_permission_status: () => ({
     supported: false,
     overall_access: "granted",
@@ -423,7 +437,7 @@ Object.defineProperty(window, "__TAURI_OS_PLUGIN_INTERNALS__", {
 
 void (async () => {
   const { default: i18n } = await import("../i18n");
-  await i18n.changeLanguage("no");
+  await i18n.changeLanguage(settings.app_language);
   const container = document.getElementById("root")!;
   // ?intro=1 renders the onboarding intro alone, so the first screen can be
   // screenshotted without walking the flow.

@@ -170,6 +170,10 @@ All user-facing strings must use i18next translations. ESLint enforces this (no 
 3. Use in component: `const { t } = useTranslation(); t('key.path')`
 4. Run `bun run check:translations`
 
+`check:translations` also runs `scripts/check-ui-language.ts`, the guard that keeps the English and Norwegian UI complete: it fails on a key missing from `en` or `no`, a `no` value identical to `en`, a hard-coded string in `.tsx` JSX (text, `title`/`placeholder`/`aria-label`/`label` attributes and fields, `toast("…")`), Norwegian letters in `src/` code outside the locales, tests and preview fixtures, and a catalog model description without its `modelDescriptions` key. Genuine exceptions (brand names, units, key caps, words that are the same in bokmål) go in `scripts/ui-language-allowlist.json` with a reason.
+
+The UI language is `app_language`. First run picks Norwegian on a Norwegian system (`nb`, `nn`, `no`) and English everywhere else; screen 0 of onboarding offers English | Norsk. Saving the setting emits `app-language-changed`, which every webview (main, overlay, live transcript, scratchpad) follows without a restart; the tray and the overlay's window title are rebuilt in Rust. Rust error strings are English: show them through `backendErrorDetail` / `backendErrorMessage` (`src/lib/utils/backendError.ts`), which maps known failures to `errors.backend.*` and keeps unknown English detail out of a non-English UI. Dictation and meeting language (`selected_language`, `spoken_languages`) are separate from the UI language.
+
 **File structure:**
 
 ```
