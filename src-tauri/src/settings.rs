@@ -1731,7 +1731,26 @@ fn apply_settings_migrations(
         updated = true;
     }
 
+    if unpin_split_bar_edge(settings) {
+        updated = true;
+    }
+
     updated
+}
+
+/// One bar, one edge (Wispr): the resting pill sits where the dictation pill
+/// shows. Builds before the drag wrote both settings could pin the resting
+/// bar to another edge, which left it on the side of the screen while
+/// dictation showed at the bottom, so the idle pill looked gone. Such a pin
+/// is dropped and the bar follows `overlay_position` again.
+fn unpin_split_bar_edge(settings: &mut AppSettings) -> bool {
+    let split = settings
+        .meeting_bar_position
+        .is_some_and(|edge| edge != settings.overlay_position);
+    if split {
+        settings.meeting_bar_position = None;
+    }
+    split
 }
 
 /// Likely spoken languages from existing settings and the OS; always includes English.
@@ -2215,6 +2234,39 @@ mod tests {
 
     /// Spoken languages backfilled for an onboarded upgrader with these stored
     /// settings (merged over the defaults, as a stored file deserializes).
+    fn backfilled_raw(stored: serde_json::Value) -> serde_json::Value {
+        let mut raw = serde_json::json!({
+            "onboarding_completed": true,
+            "selected_language": "auto",
+            "app_language": "en"
+        });
+        raw.as_object_mut()
+            .unwrap()
+            .extend(stored.as_object().unwrap().clone());
+        raw
+    }
+
+    #[test]
+    fn a_bar_pinned_apart_from_the_dictation_pill_rejoins_it() {
+        let raw = backfilled_raw(serde_json::json!({
+            "overlay_position": "bottom",
+            "meeting_bar_position": "right"
+        }));
+        let mut settings: AppSettings = serde_json::from_value(raw.clone()).unwrap();
+        assert!(apply_settings_migrations(&mut settings, &raw));
+        assert_eq!(settings.meeting_bar_position, None);
+        assert_eq!(settings.overlay_position, OverlayPosition::Bottom);
+
+        // A pin on the same edge is what a drag writes now: left alone.
+        let raw = backfilled_raw(serde_json::json!({
+            "overlay_position": "left",
+            "meeting_bar_position": "left"
+        }));
+        let mut settings: AppSettings = serde_json::from_value(raw.clone()).unwrap();
+        apply_settings_migrations(&mut settings, &raw);
+        assert_eq!(settings.meeting_bar_position, Some(OverlayPosition::Left));
+    }
+
     fn backfilled(stored: serde_json::Value) -> AppSettings {
         let mut raw = serde_json::json!({
             "onboarding_completed": true,

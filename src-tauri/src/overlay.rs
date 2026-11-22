@@ -382,8 +382,9 @@ fn calculate_overlay_position(
 /// user's `overlay_position` setting; the resting bar follows it too unless
 /// a drag pinned the bar's own edge (`meeting_bar_position`, Wispr's
 /// `statusDockEdge`). Wispr has one bar on one edge, so both default to the
-/// bottom, and a drag now writes both settings (see `dock_meeting_bar_on_main`);
-/// a store that pinned them apart before keeps working.
+/// bottom, and a drag writes both settings (see `dock_meeting_bar_on_main`);
+/// a store that pinned them apart is rejoined on load
+/// (`settings::unpin_split_bar_edge`).
 fn overlay_position_for(settings: &AppSettings, state: &str) -> OverlayPosition {
     if is_dictation_state(state) {
         settings.overlay_position
@@ -2143,15 +2144,16 @@ mod tests {
             overlay_position_for(&settings, BAR_RESTING),
             OverlayPosition::Top
         );
-        // A store that pinned the bar apart keeps working.
+        // A drag pins both settings to the same edge.
         settings.meeting_bar_position = Some(OverlayPosition::Left);
+        settings.overlay_position = OverlayPosition::Left;
         assert_eq!(
             overlay_position_for(&settings, MEETING_BAR_IDLE),
             OverlayPosition::Left
         );
         assert_eq!(
             overlay_position_for(&settings, "recording"),
-            OverlayPosition::Top
+            OverlayPosition::Left
         );
     }
 

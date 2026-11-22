@@ -825,6 +825,8 @@ pub fn change_overlay_position_setting(app: AppHandle, position: String) -> Resu
         }
     };
     settings.overlay_position = parsed;
+    // One bar, one edge: the resting pill moves with the dictation pill.
+    settings.meeting_bar_position = None;
     settings::write_settings(&app, settings);
 
     // Whether the overlay shows at all is owned by overlay_style now; position
