@@ -282,7 +282,9 @@
       "languageTitle": "Norwegian and English from the start",
       "languageBody": "Both languages are built in. You can add more later.",
       "cta": "Get started",
-      "languagePicker": "Language"
+      "languagePicker": "Language",
+      "sample": "Look, no hands. I'm talking and FlowState is typing.",
+      "credit": "Made with love in Trondheim by Tesh"
     }
   },
   "modelTable": {
