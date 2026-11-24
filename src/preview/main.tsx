@@ -150,8 +150,38 @@ entries.push(
               // A two-track call, so the transcript's You/Them chips show.
               system_audio: { file_name: "mote-system.wav", offset_ms: 180 },
               segments: CALL_SEGMENTS,
+              // ...and a meeting whose note never got written, so the
+              // banner shows on a meeting that also has a transcript.
+              meeting_note_failure: "no_provider" as const,
             }
-          : { duration_secs: 1500 + index * 240 },
+          : index === 2
+            ? {
+                duration_secs: 1500 + index * 240,
+                // A note made by an agent CLI, so the "Made with" label shows.
+                segments: CALL_SEGMENTS,
+                meeting_note: {
+                  summary:
+                    "Møtet landet på å teste kredittmodellen på tynne data før sommeren, og Irene Berg tar kontakten med banken.",
+                  sections: [
+                    {
+                      heading: "Kredittvurdering",
+                      bullets: [
+                        "Modellen må forklare avslagene godt nok for kunden",
+                        "Første test på ekte data i juni",
+                      ],
+                    },
+                  ],
+                  decisions: ["Test på tynne data før sommeren"],
+                  action_items: [
+                    { task: "Ta kontakt med Irene Berg", owner: "Irene" },
+                  ],
+                  open_questions: [],
+                  model: "",
+                  generated_at: now - 3600,
+                  provider: "claude_code" as const,
+                },
+              }
+            : { duration_secs: 1500 + index * 240 },
     };
   }),
 );
@@ -204,6 +234,11 @@ const settings = {
   theme: "light",
   debug_mode: false,
   custom_words: ["Tejas", "stud.ntnu.no", "FlowState"],
+  // The meeting-note AI starts unchosen, as a fresh install does.
+  meeting_note_provider: "none",
+  meeting_note_models: {} as Record<string, string>,
+  meeting_note_consents: [] as string[],
+  meeting_note_api_keys: {} as Record<string, string>,
   post_process_enabled: true,
   post_process_prompts: [
     { id: "style_neutral", name: "Neutral", prompt: "Fix spelling and filler words." },
@@ -259,6 +294,17 @@ const settings = {
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
+/** Event listeners the app registered, by event name: the handler ids the
+ * event plugin was given. Lets the mock deliver events the way Rust does. */
+const eventListeners = new Map<string, number[]>();
+
+/** Deliver an event to its listeners, as the real host would. */
+const deliverEvent = (event: string, payload: unknown) => {
+  for (const id of eventListeners.get(event) ?? []) {
+    callbacks.get(id)?.({ event, id, payload });
+  }
+};
+
 const handlers: Record<string, Handler> = {
   get_app_settings: () => settings,
   // The fixture's prompts stand in for the shipped built-ins, so untouched
@@ -302,6 +348,67 @@ const handlers: Record<string, Handler> = {
     };
     return entry;
   },
+  // The meeting-note AI: the setters mutate the fixture the settings page
+  // reads back, so choices and consent stick while the preview is open.
+  set_meeting_note_provider: ({ provider }: Record<string, any>) => {
+    settings.meeting_note_provider = provider;
+    deliverEvent("settings-changed", { setting: "meeting_note_provider" });
+    return null;
+  },
+  set_meeting_note_model: ({ provider, model }: Record<string, any>) => {
+    if (model) {
+      settings.meeting_note_models[provider] = model;
+    } else {
+      delete settings.meeting_note_models[provider];
+    }
+    deliverEvent("settings-changed", { setting: "meeting_note_models" });
+    return null;
+  },
+  grant_meeting_note_consent: ({ provider }: Record<string, any>) => {
+    if (!settings.meeting_note_consents.includes(provider)) {
+      settings.meeting_note_consents.push(provider);
+    }
+    deliverEvent("settings-changed", { setting: "meeting_note_consents" });
+    return null;
+  },
+  revoke_meeting_note_consent: ({ provider }: Record<string, any>) => {
+    settings.meeting_note_consents = settings.meeting_note_consents.filter(
+      (item: string) => item !== provider,
+    );
+    deliverEvent("settings-changed", { setting: "meeting_note_consents" });
+    return null;
+  },
+  set_idun_api_key: ({ apiKey }: Record<string, any>) => {
+    settings.meeting_note_api_keys.idun = apiKey;
+    deliverEvent("settings-changed", { setting: "meeting_note_api_keys" });
+    return null;
+  },
+  check_meeting_note_cli: ({ cli }: Record<string, any>) => ({
+    path:
+      cli === "claude_code"
+        ? "/Users/u/.local/bin/claude"
+        : "/opt/homebrew/bin/codex",
+    logged_in: true,
+  }),
+  check_local_meeting_note_ai: () => ({
+    model: "llama3.2:3b",
+    apple_intelligence: true,
+  }),
+  get_idun_models: () => ({
+    models: ["Inferact/GLM-5.3-NVFP4", "deepseek-ai/DeepSeek-V4.1-Flash"],
+    recommended: "Inferact/GLM-5.3-NVFP4",
+  }),
+  is_meeting_note_running: () => false,
+  // The preview has no AI behind it: generating refuses the way the real app
+  // does with nothing chosen, so the banner and its copy can be exercised.
+  generate_meeting_note: () => ({
+    outcome: "failed",
+    reason:
+      settings.meeting_note_provider === "none"
+        ? "no_provider"
+        : "llm_unreachable",
+    detail: null,
+  }),
   // The ask endpoint answers from one transcript; the preview stands in with a
   // fixed answer so the panel and the cross-meeting pick can be exercised.
   ask_meeting_transcript: ({ entryId, question }: Record<string, any>) => ({
@@ -377,10 +484,21 @@ const handlers: Record<string, Handler> = {
   get_clipboard: () => "",
   get_meeting_status: () => null,
   is_update_checks_locked: () => false,
-  // The event plugin hands back a listener id and unregisters by id; the
-  // components only need the promise to resolve.
-  "plugin:event|listen": () => 0,
+  // The event plugin hands back a listener id; the preview remembers which
+  // handler belongs to which event so it can deliver events itself.
+  "plugin:event|listen": ({ event, handler }: Record<string, any>) => {
+    const name = String(event);
+    const ids = eventListeners.get(name) ?? [];
+    ids.push(Number(handler));
+    eventListeners.set(name, ids);
+    return ids.length;
+  },
   "plugin:event|unlisten": () => null,
+  // The banner's "open the setting" link and the note-run event.
+  "plugin:event|emit": ({ event, payload }: Record<string, any>) => {
+    deliverEvent(String(event), payload ?? null);
+    return null;
+  },
   // The preview window already has whatever it needs; say yes to every gate.
   "plugin:macos-permissions|check_microphone_permission": () => true,
   "plugin:macos-permissions|check_accessibility_permission": () => true,

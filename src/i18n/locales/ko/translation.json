@@ -954,7 +954,7 @@
       "searchResultCount": "결과: {{count}}",
       "meetingNote": {
         "title": "회의 노트",
-        "description": "로컬 LLM이 작성한 초안입니다. 어떤 것도 기기를 벗어나지 않습니다.",
+        "description": "A draft the chosen AI writes over the transcript. Verify it before use.",
         "generate": "회의 노트 생성",
         "regenerate": "다시 생성",
         "generating": "회의 노트 생성 중…",
@@ -966,14 +966,27 @@
         "openQuestions": "미해결 질문",
         "responsible": "담당: {{owner}}",
         "none": "없음",
-        "failedNoLocalLlm": "회의 노트에는 로컬 LLM이 필요합니다. 예: http://localhost:11434/v1의 Ollama. 설정의 후처리에서 설정하세요.",
-        "failedUnreachable": "로컬 LLM에서 응답이 없습니다. 실행 중인지 확인하세요.",
-        "failedInvalidResponse": "로컬 LLM이 응답했지만 노트로 사용할 수 없었습니다.",
+        "failedNoLocalLlm": "Nothing local answered. Start Ollama or LM Studio, or choose another AI in the settings.",
+        "failedUnreachable": "The AI did not answer. Check that it is running; IDUN needs the NTNU network or VPN.",
+        "failedInvalidResponse": "The AI answered, but the answer could not be used as a note.",
         "failedNoTranscript": "노트로 만들 전사가 없습니다.",
         "failedNotMeeting": "회의 녹음만 노트를 만들 수 있습니다.",
         "cancelled": "회의 노트 생성이 취소되었습니다. 전사는 변경되지 않았습니다.",
         "failed": "회의 노트를 생성하지 못했습니다.",
-        "tab": "메모"
+        "tab": "메모",
+        "bannerTitle": "Note not created",
+        "retry": "Try again",
+        "openSetting": "Open the setting",
+        "madeWith": "Made with {{provider}} - verify before use",
+        "madeWithModel": "Made with {{provider}} ({{model}}) - verify before use",
+        "failedNoProvider": "No AI is chosen for meeting notes. Pick one in the meeting settings.",
+        "failedNoModel": "The AI has no model to write with.",
+        "failedConsent": "You have not agreed to send transcripts to {{provider}}.",
+        "failedNotInstalled": "The app could not find {{provider}}. Install it, or choose another AI.",
+        "failedNotLoggedIn": "{{provider}} is not logged in. Log in, or choose another AI.",
+        "failedRateLimited": "{{provider}} said no for now (usage limit or busy). Try again later.",
+        "failedTimedOut": "The AI took too long and was stopped. Try again.",
+        "failedNoApiKey": "The IDUN API key is missing or was refused."
       },
       "copyTranscript": "전사 복사",
       "exportFormatLabel": "내보내기 형식",
@@ -994,7 +1007,7 @@
       "correctError": "Could not save the correction",
       "meetingAsk": {
         "tab": "질문",
-        "description": "회의에 대해 질문하면 로컬 LLM이 전사 내용에서 클릭할 수 있는 인용과 함께 답합니다.",
+        "description": "Ask a question about this meeting; the chosen AI answers from the transcript, with quotes you can click.",
         "placeholder": "회의에 대해 무엇이든 물어보세요…",
         "ask": "질문",
         "searching": "전사 내용을 읽는 중…",
@@ -1002,13 +1015,21 @@
         "showInTranscript": "전사 내용에서 이 부분 보기",
         "notFound": "전사 내용에 이에 대한 답이 없습니다.",
         "cancelled": "질문이 취소되었습니다.",
-        "failedNoLocalLlm": "질문하려면 로컬 LLM이 필요합니다(예: http://localhost:11434/v1의 Ollama). 설정의 Post Process에서 구성하세요.",
-        "failedUnreachable": "로컬 LLM에서 응답이 없습니다. 실행 중인지 확인하세요.",
-        "failedInvalidResponse": "로컬 LLM이 응답했지만 답변을 사용할 수 없었습니다.",
+        "failedNoLocalLlm": "Asking needs a local model. Start Ollama or LM Studio, or choose another AI in the settings.",
+        "failedUnreachable": "The AI did not answer. Check that it is running; IDUN needs the NTNU network or VPN.",
+        "failedInvalidResponse": "The AI answered, but the answer could not be used.",
         "failedNoTranscript": "질문할 전사 내용이 없습니다.",
         "failedNotMeeting": "회의 녹음에만 질문할 수 있습니다.",
         "failedEmptyQuestion": "먼저 질문을 입력하세요.",
-        "failed": "질문에 답할 수 없습니다."
+        "failed": "질문에 답할 수 없습니다.",
+        "failedNoProvider": "No AI is chosen for meeting notes. Pick one in the meeting settings.",
+        "failedNoModel": "The AI has no model to answer with.",
+        "failedConsent": "You have not agreed to send transcripts to {{provider}}.",
+        "failedNotInstalled": "The app could not find {{provider}}. Install it, or choose another AI.",
+        "failedNotLoggedIn": "{{provider}} is not logged in. Log in, or choose another AI.",
+        "failedRateLimited": "{{provider}} said no for now (usage limit or busy). Try again later.",
+        "failedTimedOut": "The AI took too long and was stopped. Try again.",
+        "failedNoApiKey": "The IDUN API key is missing or was refused."
       },
       "note": "메모",
       "speakerSuggestions": "Suggested names:"
@@ -1288,7 +1309,53 @@
     "tab.sync": "Sync",
     "tab.advanced": "Advanced",
     "tab.about": "About",
-    "tab.debug": "Debug"
+    "tab.debug": "Debug",
+    "meetingNoteAi": {
+      "title": "Meeting notes AI",
+      "chooserTitle": "Who writes the note",
+      "description": "Which AI writes meeting notes and answers questions about them. Dictation is not affected.",
+      "ownAgentHeading": "Your own agent",
+      "provider": {
+        "none": "None",
+        "claude_code": "Claude Code",
+        "codex": "Codex",
+        "local": "Local on this Mac",
+        "idun": "NTNU IDUN"
+      },
+      "hint": {
+        "none": "Meetings are saved with their transcript only.",
+        "ownAgent": "Uses the CLI you already have, logged in as you. No API keys.",
+        "local": "Only for meeting notes; dictation stays local regardless. Nothing leaves this Mac.",
+        "idun": "NTNU's own service with your own key. Needs the NTNU network or VPN."
+      },
+      "status": {
+        "notFound": "Not found",
+        "notLoggedIn": "Found, but not logged in",
+        "ready": "Ready at {{path}}",
+        "localModel": "Would use {{model}}",
+        "appleIntelligence": "Apple Intelligence can write them",
+        "localNone": "Nothing local answers right now"
+      },
+      "cliModel": {
+        "title": "Model",
+        "description": "Leave empty to use the CLI's own default model."
+      },
+      "idunKey": {
+        "title": "API key",
+        "description": "Your own IDUN key. Stored like the dictation keys and never shown again.",
+        "placeholder": "Your IDUN API key"
+      },
+      "idunModel": {
+        "title": "Model",
+        "description": "IDUN's models, best first. The first is used when you do not pick one.",
+        "placeholder": "Recommended: {{model}}",
+        "placeholderNoList": "The list appears once IDUN answers"
+      },
+      "idunUnreachable": "IDUN did not answer. You must be on the NTNU network or VPN, and the key must be valid.",
+      "idunNetworkNote": "IDUN is only reachable from the NTNU network or VPN.",
+      "consentGiven": "You agreed to send transcripts to {{provider}}.",
+      "consentRevoke": "Withdraw"
+    }
   },
   "footer": {
     "checkingUpdates": "업데이트 확인 중...",
@@ -1796,6 +1863,12 @@
       "bodyApp": "{{app}} is using the microphone. Want to record it?",
       "start": "Start notetaker",
       "dismiss": "Not now"
+    },
+    "noteConsent": {
+      "title": "Send transcripts to {{provider}}?",
+      "body": "To write the note, the meeting's transcript (text only, never the audio) is sent to {{provider}}. You are asked once per provider and can withdraw in Settings at any time.",
+      "agree": "Send transcripts",
+      "cancel": "Not now"
     }
   },
   "meetingLive": {

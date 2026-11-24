@@ -2,8 +2,15 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Sparkles } from "lucide-react";
-import { commands, type HistoryEntry, type MeetingNote } from "@/bindings";
+import { commands, type HistoryEntry, type MeetingNote, type MeetingNoteProvider } from "@/bindings";
 import { Spinner } from "@/components/ui/Spinner";
+import { NoteConsentDialog } from "@/components/meeting/NoteConsentDialog";
+import { useSettings } from "@/hooks/useSettings";
+import {
+  needsConsent,
+  noteMadeWithKeys,
+  providerLabelKey,
+} from "@/lib/utils/meetingNoteAi";
 
 interface MeetingOverviewProps {
   entry: HistoryEntry;
@@ -12,18 +19,21 @@ interface MeetingOverviewProps {
 }
 
 /**
- * The meeting's overview: the note a local LLM wrote over the transcript, in
- * the shape the reference uses — one lead paragraph, then headed topic
+ * The meeting's overview: the note the chosen AI wrote over the transcript,
+ * in the shape the reference uses — one lead paragraph, then headed topic
  * sections with the concrete points as bullets, then any tasks and open
- * questions. The transcript itself is a different pane; it never stands in for
- * the overview.
+ * questions. The transcript itself is a different pane; it never stands in
+ * for the overview.
  */
 export const MeetingOverview: React.FC<MeetingOverviewProps> = ({
   entry,
   onGenerated,
 }) => {
   const { t } = useTranslation();
+  const { settings } = useSettings();
   const [generating, setGenerating] = useState(false);
+  const [pendingConsent, setPendingConsent] =
+    useState<MeetingNoteProvider | null>(null);
   const note = entry.metadata?.meeting_note ?? null;
 
   const generate = async () => {
@@ -43,6 +53,23 @@ export const MeetingOverview: React.FC<MeetingOverviewProps> = ({
     }
   };
 
+  const handleGenerate = () => {
+    const provider = settings?.meeting_note_provider ?? "none";
+    if (needsConsent(settings, provider)) {
+      setPendingConsent(provider);
+      return;
+    }
+    void generate();
+  };
+
+  const agreeConsent = async () => {
+    const chosen = pendingConsent;
+    setPendingConsent(null);
+    if (!chosen) return;
+    await commands.grantMeetingNoteConsent(chosen);
+    await generate();
+  };
+
   if (!note) {
     return (
       <div className="mt-[8px]">
@@ -51,13 +78,20 @@ export const MeetingOverview: React.FC<MeetingOverviewProps> = ({
         </p>
         <button
           type="button"
-          onClick={() => void generate()}
+          onClick={handleGenerate}
           disabled={generating}
           className="mt-[10px] flex h-[30px] cursor-pointer items-center gap-[6px] rounded-[7px] border border-line bg-surface px-[10px] text-[12.5px] font-[550] text-text transition-colors hover:bg-wash disabled:cursor-default disabled:opacity-50"
         >
           {generating ? <Spinner /> : <Sparkles size={13} />}
           {t("notetaker.makeNote")}
         </button>
+        {pendingConsent && (
+          <NoteConsentDialog
+            provider={pendingConsent}
+            onAgree={() => void agreeConsent()}
+            onCancel={() => setPendingConsent(null)}
+          />
+        )}
       </div>
     );
   }
@@ -108,6 +142,17 @@ const NoteBody: React.FC<{ note: MeetingNote }> = ({ note }) => {
 
   return (
     <div className="mt-[8px] max-h-[46vh] overflow-y-auto pe-[4px]">
+      {(() => {
+        const madeWith = noteMadeWithKeys(note.provider, note.model);
+        return madeWith ? (
+          <p className="mb-[6px] text-[11px] text-ink-3">
+            {t(madeWith.key, {
+              provider: t(providerLabelKey(madeWith.provider)),
+              model: note.model,
+            })}
+          </p>
+        ) : null;
+      })()}
       {note.summary && (
         <p className="text-[12.5px] leading-[21px] text-text/90">
           {note.summary}

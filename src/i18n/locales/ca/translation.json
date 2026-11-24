@@ -954,7 +954,7 @@
       "searchResultCount": "Resultats: {{count}}",
       "meetingNote": {
         "title": "Nota de reunió",
-        "description": "Un esborrany escrit pel teu LLM local. Res no surt de la màquina.",
+        "description": "A draft the chosen AI writes over the transcript. Verify it before use.",
         "generate": "Genera la nota de reunió",
         "regenerate": "Genera de nou",
         "generating": "S'està generant la nota de reunió…",
@@ -966,14 +966,27 @@
         "openQuestions": "Preguntes obertes",
         "responsible": "Responsable: {{owner}}",
         "none": "Cap",
-        "failedNoLocalLlm": "La nota de reunió necessita un LLM local, per exemple Ollama a http://localhost:11434/v1. Configura'l a Postprocessament a la configuració.",
-        "failedUnreachable": "No hi ha resposta de l'LLM local. Comprova que s'estigui executant.",
-        "failedInvalidResponse": "L'LLM local ha respost, però la resposta no s'ha pogut usar com a nota.",
+        "failedNoLocalLlm": "Nothing local answered. Start Ollama or LM Studio, or choose another AI in the settings.",
+        "failedUnreachable": "The AI did not answer. Check that it is running; IDUN needs the NTNU network or VPN.",
+        "failedInvalidResponse": "The AI answered, but the answer could not be used as a note.",
         "failedNoTranscript": "No hi ha cap transcripció de la qual fer una nota.",
         "failedNotMeeting": "Només els enregistraments de reunions poden tenir una nota.",
         "cancelled": "S'ha cancel·lat la nota de reunió. La transcripció no ha canviat.",
         "failed": "No s'ha pogut generar la nota de reunió.",
-        "tab": "Nota"
+        "tab": "Nota",
+        "bannerTitle": "Note not created",
+        "retry": "Try again",
+        "openSetting": "Open the setting",
+        "madeWith": "Made with {{provider}} - verify before use",
+        "madeWithModel": "Made with {{provider}} ({{model}}) - verify before use",
+        "failedNoProvider": "No AI is chosen for meeting notes. Pick one in the meeting settings.",
+        "failedNoModel": "The AI has no model to write with.",
+        "failedConsent": "You have not agreed to send transcripts to {{provider}}.",
+        "failedNotInstalled": "The app could not find {{provider}}. Install it, or choose another AI.",
+        "failedNotLoggedIn": "{{provider}} is not logged in. Log in, or choose another AI.",
+        "failedRateLimited": "{{provider}} said no for now (usage limit or busy). Try again later.",
+        "failedTimedOut": "The AI took too long and was stopped. Try again.",
+        "failedNoApiKey": "The IDUN API key is missing or was refused."
       },
       "copyTranscript": "Copia la transcripció",
       "exportFormatLabel": "Format d'exportació",
@@ -994,7 +1007,7 @@
       "correctError": "Could not save the correction",
       "meetingAsk": {
         "tab": "Pregunta",
-        "description": "Fes una pregunta sobre la reunió; el LLM local respon des de la transcripció, amb citacions on pots fer clic.",
+        "description": "Ask a question about this meeting; the chosen AI answers from the transcript, with quotes you can click.",
         "placeholder": "Pregunta alguna cosa sobre la reunió…",
         "ask": "Pregunta",
         "searching": "Llegint la transcripció…",
@@ -1002,13 +1015,21 @@
         "showInTranscript": "Mostra aquesta part a la transcripció",
         "notFound": "La transcripció no respon a això.",
         "cancelled": "La pregunta s'ha cancel·lat.",
-        "failedNoLocalLlm": "Per preguntar cal un LLM local, per exemple Ollama a http://localhost:11434/v1. Configura'l a Post Process, a la configuració.",
-        "failedUnreachable": "Cap resposta del LLM local. Comprova que s'estigui executant.",
-        "failedInvalidResponse": "El LLM local ha respost, però la resposta no s'ha pogut fer servir.",
+        "failedNoLocalLlm": "Asking needs a local model. Start Ollama or LM Studio, or choose another AI in the settings.",
+        "failedUnreachable": "The AI did not answer. Check that it is running; IDUN needs the NTNU network or VPN.",
+        "failedInvalidResponse": "The AI answered, but the answer could not be used.",
         "failedNoTranscript": "No hi ha cap transcripció sobre la qual preguntar.",
         "failedNotMeeting": "Només es poden consultar els enregistraments de reunions.",
         "failedEmptyQuestion": "Escriu primer una pregunta.",
-        "failed": "No s'ha pogut respondre la pregunta."
+        "failed": "No s'ha pogut respondre la pregunta.",
+        "failedNoProvider": "No AI is chosen for meeting notes. Pick one in the meeting settings.",
+        "failedNoModel": "The AI has no model to answer with.",
+        "failedConsent": "You have not agreed to send transcripts to {{provider}}.",
+        "failedNotInstalled": "The app could not find {{provider}}. Install it, or choose another AI.",
+        "failedNotLoggedIn": "{{provider}} is not logged in. Log in, or choose another AI.",
+        "failedRateLimited": "{{provider}} said no for now (usage limit or busy). Try again later.",
+        "failedTimedOut": "The AI took too long and was stopped. Try again.",
+        "failedNoApiKey": "The IDUN API key is missing or was refused."
       },
       "note": "Nota",
       "speakerSuggestions": "Suggested names:"
@@ -1288,7 +1309,53 @@
     "tab.sync": "Sync",
     "tab.advanced": "Advanced",
     "tab.about": "About",
-    "tab.debug": "Debug"
+    "tab.debug": "Debug",
+    "meetingNoteAi": {
+      "title": "Meeting notes AI",
+      "chooserTitle": "Who writes the note",
+      "description": "Which AI writes meeting notes and answers questions about them. Dictation is not affected.",
+      "ownAgentHeading": "Your own agent",
+      "provider": {
+        "none": "None",
+        "claude_code": "Claude Code",
+        "codex": "Codex",
+        "local": "Local on this Mac",
+        "idun": "NTNU IDUN"
+      },
+      "hint": {
+        "none": "Meetings are saved with their transcript only.",
+        "ownAgent": "Uses the CLI you already have, logged in as you. No API keys.",
+        "local": "Only for meeting notes; dictation stays local regardless. Nothing leaves this Mac.",
+        "idun": "NTNU's own service with your own key. Needs the NTNU network or VPN."
+      },
+      "status": {
+        "notFound": "Not found",
+        "notLoggedIn": "Found, but not logged in",
+        "ready": "Ready at {{path}}",
+        "localModel": "Would use {{model}}",
+        "appleIntelligence": "Apple Intelligence can write them",
+        "localNone": "Nothing local answers right now"
+      },
+      "cliModel": {
+        "title": "Model",
+        "description": "Leave empty to use the CLI's own default model."
+      },
+      "idunKey": {
+        "title": "API key",
+        "description": "Your own IDUN key. Stored like the dictation keys and never shown again.",
+        "placeholder": "Your IDUN API key"
+      },
+      "idunModel": {
+        "title": "Model",
+        "description": "IDUN's models, best first. The first is used when you do not pick one.",
+        "placeholder": "Recommended: {{model}}",
+        "placeholderNoList": "The list appears once IDUN answers"
+      },
+      "idunUnreachable": "IDUN did not answer. You must be on the NTNU network or VPN, and the key must be valid.",
+      "idunNetworkNote": "IDUN is only reachable from the NTNU network or VPN.",
+      "consentGiven": "You agreed to send transcripts to {{provider}}.",
+      "consentRevoke": "Withdraw"
+    }
   },
   "footer": {
     "checkingUpdates": "S'està comprovant si hi ha actualitzacions...",
@@ -1796,6 +1863,12 @@
       "bodyApp": "{{app}} is using the microphone. Want to record it?",
       "start": "Start notetaker",
       "dismiss": "Not now"
+    },
+    "noteConsent": {
+      "title": "Send transcripts to {{provider}}?",
+      "body": "To write the note, the meeting's transcript (text only, never the audio) is sent to {{provider}}. You are asked once per provider and can withdraw in Settings at any time.",
+      "agree": "Send transcripts",
+      "cancel": "Not now"
     }
   },
   "meetingLive": {

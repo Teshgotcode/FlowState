@@ -954,7 +954,7 @@
       "searchResultCount": "Treff: {{count}}",
       "meetingNote": {
         "title": "Møtenotat",
-        "description": "Et utkast skrevet av den lokale LLM-en din. Ingenting forlater maskinen.",
+        "description": "Et utkast den valgte AI-en skriver over transkripsjonen. Kontroller det før bruk.",
         "generate": "Generer møtenotat",
         "regenerate": "Generer på nytt",
         "generating": "Genererer møtenotat …",
@@ -966,14 +966,27 @@
         "openQuestions": "Åpne spørsmål",
         "responsible": "Ansvarlig: {{owner}}",
         "none": "Ingen",
-        "failedNoLocalLlm": "Møtenotatet trenger en lokal LLM, for eksempel Ollama på http://localhost:11434/v1. Sett den opp under Etterbehandling i innstillingene.",
-        "failedUnreachable": "Ingen svar fra den lokale LLM-en. Sjekk at den kjører.",
-        "failedInvalidResponse": "Den lokale LLM-en svarte, men svaret kunne ikke brukes som notat.",
+        "failedNoLocalLlm": "Ingenting lokalt svarte. Start Ollama eller LM Studio, eller velg en annen AI i innstillingene.",
+        "failedUnreachable": "AI-en svarte ikke. Sjekk at den kjører; IDUN trenger NTNU-nettverk eller VPN.",
+        "failedInvalidResponse": "AI-en svarte, men svaret kunne ikke brukes som notat.",
         "failedNoTranscript": "Det finnes ingen transkripsjon å lage notat av.",
         "failedNotMeeting": "Bare møteopptak kan få et notat.",
         "cancelled": "Møtenotatet ble avbrutt. Transkripsjonen er uendret.",
         "failed": "Møtenotatet kunne ikke genereres.",
-        "tab": "Notat"
+        "tab": "Notat",
+        "bannerTitle": "Notatet ble ikke laget",
+        "retry": "Prøv igjen",
+        "openSetting": "Åpne innstillingen",
+        "madeWith": "Laget med {{provider}} - kontroller før bruk",
+        "madeWithModel": "Laget med {{provider}} ({{model}}) - kontroller før bruk",
+        "failedNoProvider": "Ingen AI er valgt for møtenotater. Velg én i møteinnstillingene.",
+        "failedNoModel": "AI-en har ingen modell å skrive med.",
+        "failedConsent": "Du har ikke samtykket til å sende transkripsjoner til {{provider}}.",
+        "failedNotInstalled": "Appen fant ikke {{provider}}. Installer den, eller velg en annen AI.",
+        "failedNotLoggedIn": "{{provider}} er ikke logget inn. Logg inn, eller velg en annen AI.",
+        "failedRateLimited": "{{provider}} sa nei for nå (begrensning eller travelt). Prøv igjen senere.",
+        "failedTimedOut": "AI-en brukte for lang tid og ble stoppet. Prøv igjen.",
+        "failedNoApiKey": "IDUN API-nøkkelen mangler eller ble avvist."
       },
       "copyTranscript": "Kopier transkriptet",
       "exportFormatLabel": "Eksportformat",
@@ -994,7 +1007,7 @@
       "correctError": "Kunne ikke lagre rettelsen",
       "meetingAsk": {
         "tab": "Spør",
-        "description": "Spør om møtet; den lokale LLM-en svarer fra transkriptet, med sitater du kan klikke på.",
+        "description": "Still spørsmål om dette møtet; den valgte AI-en svarer fra transkripsjonen, med sitater du kan klikke.",
         "placeholder": "Spør om noe i møtet…",
         "ask": "Spør",
         "searching": "Leser transkriptet…",
@@ -1002,13 +1015,21 @@
         "showInTranscript": "Vis dette stedet i transkriptet",
         "notFound": "Transkriptet svarer ikke på det.",
         "cancelled": "Spørsmålet ble avbrutt.",
-        "failedNoLocalLlm": "Å spørre krever en lokal LLM, for eksempel Ollama på http://localhost:11434/v1. Sett den opp under Post Process i innstillingene.",
-        "failedUnreachable": "Intet svar fra den lokale LLM-en. Sjekk at den kjører.",
-        "failedInvalidResponse": "Den lokale LLM-en svarte, men svaret kunne ikke brukes.",
+        "failedNoLocalLlm": "Å spørre krever en lokal modell. Start Ollama eller LM Studio, eller velg en annen AI i innstillingene.",
+        "failedUnreachable": "AI-en svarte ikke. Sjekk at den kjører; IDUN trenger NTNU-nettverk eller VPN.",
+        "failedInvalidResponse": "AI-en svarte, men svaret kunne ikke brukes.",
         "failedNoTranscript": "Det er ikke noe transkript å spørre om.",
         "failedNotMeeting": "Bare møteopptak kan spørres om.",
         "failedEmptyQuestion": "Skriv et spørsmål først.",
-        "failed": "Spørsmålet kunne ikke besvares."
+        "failed": "Spørsmålet kunne ikke besvares.",
+        "failedNoProvider": "Ingen AI er valgt for møtenotater. Velg én i møteinnstillingene.",
+        "failedNoModel": "AI-en har ingen modell å svare med.",
+        "failedConsent": "Du har ikke samtykket til å sende transkripsjoner til {{provider}}.",
+        "failedNotInstalled": "Appen fant ikke {{provider}}. Installer den, eller velg en annen AI.",
+        "failedNotLoggedIn": "{{provider}} er ikke logget inn. Logg inn, eller velg en annen AI.",
+        "failedRateLimited": "{{provider}} sa nei for nå (begrensning eller travelt). Prøv igjen senere.",
+        "failedTimedOut": "AI-en brukte for lang tid og ble stoppet. Prøv igjen.",
+        "failedNoApiKey": "IDUN API-nøkkelen mangler eller ble avvist."
       },
       "note": "Notat",
       "speakerSuggestions": "Foreslåtte navn:"
@@ -1288,7 +1309,53 @@
     "tab.sync": "Synk",
     "tab.advanced": "Avansert",
     "tab.about": "Om",
-    "tab.debug": "Feilsøking"
+    "tab.debug": "Feilsøking",
+    "meetingNoteAi": {
+      "title": "AI for møtenotater",
+      "chooserTitle": "Hvem skriver notatet",
+      "description": "Hvilken AI som skriver møtenotater og svarer på spørsmål om dem. Diktering påvirkes ikke.",
+      "ownAgentHeading": "Din egen agent",
+      "provider": {
+        "none": "Ingen",
+        "claude_code": "Claude Code",
+        "codex": "Codex",
+        "local": "Lokalt på denne Mac-en",
+        "idun": "NTNU IDUN"
+      },
+      "hint": {
+        "none": "Møtene lagres bare med transkripsjonen.",
+        "ownAgent": "Bruker CLI-en du allerede har, logget inn som deg. Ingen API-nøkler.",
+        "local": "Bare for møtenotater; diktering er lokalt uansett. Ingenting forlater denne Mac-en.",
+        "idun": "NTNUs egen tjeneste med din egen nøkkel. Krever NTNU-nettverk eller VPN."
+      },
+      "status": {
+        "notFound": "Ikke funnet",
+        "notLoggedIn": "Funnet, men ikke logget inn",
+        "ready": "Klar i {{path}}",
+        "localModel": "Bruker {{model}}",
+        "appleIntelligence": "Apple Intelligence kan skrive dem",
+        "localNone": "Ingenting lokalt svarer nå"
+      },
+      "cliModel": {
+        "title": "Modell",
+        "description": "La stå tom for å bruke CLI-ens standardmodell."
+      },
+      "idunKey": {
+        "title": "API-nøkkel",
+        "description": "Din egen IDUN-nøkkel. Lagres som dikteringsnøklene og vises aldri igjen.",
+        "placeholder": "Din IDUN API-nøkkel"
+      },
+      "idunModel": {
+        "title": "Modell",
+        "description": "IDUNs modeller, beste først. Den første brukes når du ikke velger selv.",
+        "placeholder": "Anbefalt: {{model}}",
+        "placeholderNoList": "Listen kommer når IDUN svarer"
+      },
+      "idunUnreachable": "IDUN svarte ikke. Du må være på NTNU-nettverk eller VPN, og nøkkelen må være gyldig.",
+      "idunNetworkNote": "IDUN er bare nåbar fra NTNU-nettverk eller VPN.",
+      "consentGiven": "Du har samtykket til å sende transkripsjoner til {{provider}}.",
+      "consentRevoke": "Trekk tilbake"
+    }
   },
   "footer": {
     "checkingUpdates": "Ser etter oppdateringer...",
@@ -1796,6 +1863,12 @@
       "bodyApp": "{{app}} bruker mikrofonen. Vil du ta opp?",
       "start": "Start møteøkt",
       "dismiss": "Ikke nå"
+    },
+    "noteConsent": {
+      "title": "Sende transkripsjoner til {{provider}}?",
+      "body": "For å skrive notatet sendes møtets transkripsjon (bare tekst, aldri lyden) til {{provider}}. Du blir spurt én gang per tjeneste og kan når som helst trekke det tilbake i innstillingene.",
+      "agree": "Send transkripsjoner",
+      "cancel": "Ikke nå"
     }
   },
   "meetingLive": {

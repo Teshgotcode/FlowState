@@ -10,21 +10,28 @@ import {
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 import { Spinner } from "../../ui/Spinner";
+import { providerLabelKey } from "@/lib/utils/meetingNoteAi";
+import { useSettings } from "../../../hooks/useSettings";
 import { formatSegmentTimestamp } from "./transcriptExport";
 
-/** The message each failure reason shows. The three "no local LLM" reasons
- * share one message: the fix is the same. */
+/** The message each failure reason shows. */
 export const FAILURE_MESSAGE_KEYS: Record<MeetingAskFailure, string> = {
   not_a_meeting: "settings.history.meetingAsk.failedNotMeeting",
   no_transcript: "settings.history.meetingAsk.failedNoTranscript",
-  no_provider: "settings.history.meetingAsk.failedNoLocalLlm",
-  no_model: "settings.history.meetingAsk.failedNoLocalLlm",
+  no_provider: "settings.history.meetingAsk.failedNoProvider",
+  no_model: "settings.history.meetingAsk.failedNoModel",
   no_local_llm: "settings.history.meetingAsk.failedNoLocalLlm",
   empty_question: "settings.history.meetingAsk.failedEmptyQuestion",
   already_asking: "settings.history.meetingAsk.failed",
   llm_unreachable: "settings.history.meetingAsk.failedUnreachable",
   invalid_response: "settings.history.meetingAsk.failedInvalidResponse",
   cancelled: "settings.history.meetingAsk.cancelled",
+  consent_required: "settings.history.meetingAsk.failedConsent",
+  not_installed: "settings.history.meetingAsk.failedNotInstalled",
+  not_logged_in: "settings.history.meetingAsk.failedNotLoggedIn",
+  rate_limited: "settings.history.meetingAsk.failedRateLimited",
+  timed_out: "settings.history.meetingAsk.failedTimedOut",
+  no_api_key: "settings.history.meetingAsk.failedNoApiKey",
 };
 
 /** One question and what came of it: the answer with its quotes, or the
@@ -54,6 +61,7 @@ export const MeetingAskPanel: React.FC<MeetingAskPanelProps> = ({
   onJumpToSegment,
 }) => {
   const { t } = useTranslation();
+  const { settings } = useSettings();
   const [turns, setTurns] = useState<AskTurn[]>([]);
   const [question, setQuestion] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -197,7 +205,13 @@ export const MeetingAskPanel: React.FC<MeetingAskPanelProps> = ({
             </div>
           ) : (
             <p className="text-sm text-error">
-              {t(FAILURE_MESSAGE_KEYS[turn.failure ?? "llm_unreachable"])}
+              {t(FAILURE_MESSAGE_KEYS[turn.failure ?? "llm_unreachable"], {
+                provider: t(
+                  providerLabelKey(
+                    settings?.meeting_note_provider ?? "none",
+                  ),
+                ),
+              })}
             </p>
           )}
         </div>
