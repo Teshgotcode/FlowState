@@ -1,8 +1,10 @@
+pub mod agent_cli;
 pub mod audio;
 pub mod compress_meeting;
 pub mod diarize;
 pub mod gguf_meta;
 pub mod history;
+pub mod idun;
 pub mod meeting;
 pub mod meeting_ask;
 pub mod meeting_echo;
@@ -10,6 +12,7 @@ pub mod meeting_note;
 pub mod meeting_refine;
 pub mod model;
 pub mod model_capabilities;
+pub mod note_ai;
 pub mod speaker_labels;
 pub mod transcription;
 pub mod transcription_jobs;

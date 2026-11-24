@@ -12,16 +12,15 @@
 //! vector database, no embeddings, nothing leaves the machine.
 //!
 //! Nothing an ask produces is saved: the transcript stands untouched, the
-//! conversation lives only in the window that asked. The only network traffic
-//! is the configured post-processing endpoint, and the note's
-//! [`NoteLlm::resolve`](crate::managers::meeting_note::NoteLlm::resolve)
-//! refuses any endpoint that is not loopback, so a question about a meeting
-//! can never reach a cloud API by mistake.
+//! conversation lives only in the window that asked. The question goes to
+//! the AI chosen for meeting notes ([`note_ai`]), under the same consent:
+//! a cloud choice is refused until the user agreed to send transcripts
+//! there. The big models behind the CLIs and IDUN read the whole meeting.
 
-use crate::actions::{complete_unless_cancelled, first_json_object};
-use crate::llm_client;
+use crate::actions::first_json_object;
 use crate::managers::history::{HistoryEntry, HistoryManager, HistorySource};
-use crate::managers::meeting_note::{pack_chunks, sentences, MeetingNoteFailure, NoteLlm};
+use crate::managers::meeting_note::{pack_chunks, sentences, MeetingNoteFailure};
+use crate::managers::note_ai::{self, NoteAi};
 use crate::managers::speaker_labels;
 use crate::settings::get_settings;
 use anyhow::{anyhow, Result};
@@ -102,12 +101,11 @@ pub enum MeetingAskFailure {
     NotAMeeting,
     /// The entry has no transcript to ask about.
     NoTranscript,
-    /// No post-processing provider is selected.
+    /// No AI for meeting notes is chosen.
     NoProvider,
-    /// The selected provider has no model configured.
+    /// The chosen AI has no model to use.
     NoModel,
-    /// The selected provider cannot answer: it is not a local
-    /// OpenAI-compatible endpoint.
+    /// "Local on this Mac" is chosen, but nothing local answers.
     NoLocalLlm,
     /// The question was empty.
     EmptyQuestion,
@@ -119,6 +117,43 @@ pub enum MeetingAskFailure {
     InvalidResponse,
     /// The user pressed cancel; nothing was shown.
     Cancelled,
+    /// A cloud AI is chosen but the user has not yet agreed to send the
+    /// transcript there.
+    ConsentRequired,
+    /// The chosen CLI is not installed.
+    NotInstalled,
+    /// The chosen CLI is not logged in.
+    NotLoggedIn,
+    /// Usage limit, credits or too many requests.
+    RateLimited,
+    /// The AI took too long and was stopped.
+    TimedOut,
+    /// IDUN is chosen but no API key is stored, or IDUN refused it.
+    NoApiKey,
+}
+
+impl MeetingAskFailure {
+    /// The ask's reason for a note-side refusal: both features share the
+    /// AI, its consent and its failure modes.
+    fn from_note(reason: MeetingNoteFailure) -> Self {
+        match reason {
+            MeetingNoteFailure::NotAMeeting => MeetingAskFailure::NotAMeeting,
+            MeetingNoteFailure::NoTranscript => MeetingAskFailure::NoTranscript,
+            MeetingNoteFailure::NoProvider => MeetingAskFailure::NoProvider,
+            MeetingNoteFailure::NoModel => MeetingAskFailure::NoModel,
+            MeetingNoteFailure::NoLocalLlm => MeetingAskFailure::NoLocalLlm,
+            MeetingNoteFailure::AlreadyGenerating => MeetingAskFailure::AlreadyAsking,
+            MeetingNoteFailure::LlmUnreachable => MeetingAskFailure::LlmUnreachable,
+            MeetingNoteFailure::InvalidResponse => MeetingAskFailure::InvalidResponse,
+            MeetingNoteFailure::Cancelled => MeetingAskFailure::Cancelled,
+            MeetingNoteFailure::ConsentRequired => MeetingAskFailure::ConsentRequired,
+            MeetingNoteFailure::NotInstalled => MeetingAskFailure::NotInstalled,
+            MeetingNoteFailure::NotLoggedIn => MeetingAskFailure::NotLoggedIn,
+            MeetingNoteFailure::RateLimited => MeetingAskFailure::RateLimited,
+            MeetingNoteFailure::TimedOut => MeetingAskFailure::TimedOut,
+            MeetingNoteFailure::NoApiKey => MeetingAskFailure::NoApiKey,
+        }
+    }
 }
 
 /// What one question comes back with: the answer, or why there is none.
@@ -257,8 +292,19 @@ fn retrieval_scores(units: &[AskUnit], question: &str) -> Vec<f32> {
 /// The parts one ask sees: everything when the transcript fits the budget,
 /// otherwise the parts the question ranks highest, in transcript order.
 fn select_context<'a>(units: &'a [AskUnit], question: &str) -> Vec<&'a AskUnit> {
+    select_context_within(units, question, CONTEXT_CHAR_BUDGET, MAX_CONTEXT_UNITS)
+}
+
+/// [`select_context`] with the budget of the run's AI: a big model reads a
+/// whole long meeting where a small local one gets the best parts.
+fn select_context_within<'a>(
+    units: &'a [AskUnit],
+    question: &str,
+    budget: usize,
+    max_units: usize,
+) -> Vec<&'a AskUnit> {
     let total: usize = units.iter().map(|unit| unit.text.len()).sum();
-    if total <= CONTEXT_CHAR_BUDGET {
+    if total <= budget {
         return units.iter().collect();
     }
     let mut ranked: Vec<usize> = (0..units.len()).collect();
@@ -273,12 +319,12 @@ fn select_context<'a>(units: &'a [AskUnit], question: &str) -> Vec<&'a AskUnit> 
     let mut used = 0;
     for index in ranked {
         let length = units[index].text.len();
-        if !chosen.is_empty() && used + length > CONTEXT_CHAR_BUDGET {
+        if !chosen.is_empty() && used + length > budget {
             break;
         }
         used += length;
         chosen.push(index);
-        if chosen.len() >= MAX_CONTEXT_UNITS {
+        if chosen.len() >= max_units {
             break;
         }
     }
@@ -442,8 +488,7 @@ fn verified_quotes(fields: &AskFields, context: &[&AskUnit]) -> Vec<MeetingQuote
 /// Why an ask stopped without an answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum AskError {
-    Cancelled,
-    Unreachable(String),
+    Engine(note_ai::EngineError),
     InvalidResponse(String),
 }
 
@@ -489,75 +534,31 @@ impl Drop for AskGuard {
     }
 }
 
-/// One structured ask call, with a cancellation check that also aborts an
-/// in-flight request, and a prompt-only fallback for endpoints that reject
-/// structured output (older local servers).
+/// One ask call to the meeting-note AI: structured output where the engine
+/// has it, a JSON-only prompt where it does not, and a cancel that stops the
+/// call in flight.
 async fn request_answer(
-    llm: &NoteLlm,
+    ai: &NoteAi,
     question: &str,
     context: &[&AskUnit],
     selected: bool,
-    cancelled: &AtomicBool,
+    cancelled: &Arc<AtomicBool>,
 ) -> Result<AskFields, AskError> {
-    let is_cancelled = || cancelled.load(Ordering::Relaxed);
     let user_content = build_user_content(question, context, selected);
     let system_prompt = ask_system_prompt(context);
-    let call = llm_client::send_chat_completion_with_schema(
-        &llm.provider,
-        llm.api_key.clone(),
-        &llm.model,
-        user_content.clone(),
-        Some(system_prompt.clone()),
-        Some(ask_json_schema()),
-        llm.disable_reasoning,
-    );
-    let answer = match complete_unless_cancelled(call, is_cancelled).await {
-        Some(answer) => answer,
-        None => return Err(AskError::Cancelled),
-    };
-    match answer {
-        Ok(Some(content)) => parse_ask_fields(&content).ok_or_else(|| {
-            AskError::InvalidResponse("The answer contained no readable object".to_string())
-        }),
-        Ok(None) => Err(AskError::InvalidResponse(
-            "The model returned no content".to_string(),
-        )),
-        Err(detail) => {
-            // An endpoint that rejects the structured request outright (400/422)
-            // is almost always one without structured-output support; ask once
-            // more without the schema, demanding pure JSON in the prompt.
-            if !detail.contains("status 400") && !detail.contains("status 422") {
-                return Err(AskError::Unreachable(detail));
-            }
-            info!("Endpoint rejected structured output; retrying with a JSON-only prompt");
-            // The plain request has no system message: lead with the
-            // instructions instead of dropping them.
-            let fallback_prompt =
-                format!("{system_prompt}\n\n{user_content}\n\n{JSON_ONLY_INSTRUCTIONS}");
-            let call = llm_client::send_chat_completion(
-                &llm.provider,
-                llm.api_key.clone(),
-                &llm.model,
-                fallback_prompt,
-                llm.disable_reasoning,
-            );
-            let answer = match complete_unless_cancelled(call, is_cancelled).await {
-                Some(answer) => answer,
-                None => return Err(AskError::Cancelled),
-            };
-            match answer {
-                Ok(Some(content)) => parse_ask_fields(&content).ok_or_else(|| {
-                    AskError::InvalidResponse(
-                        "The fallback answer contained no readable object".to_string(),
-                    )
-                }),
-                Ok(None) => Err(AskError::InvalidResponse(
-                    "The model returned no content".to_string(),
-                )),
-                Err(detail) => Err(AskError::Unreachable(detail)),
-            }
-        }
-    }
+    let content = note_ai::complete_json(
+        ai,
+        &system_prompt,
+        user_content,
+        ask_json_schema(),
+        JSON_ONLY_INSTRUCTIONS,
+        cancelled,
+    )
+    .await
+    .map_err(AskError::Engine)?;
+    parse_ask_fields(&content).ok_or_else(|| {
+        AskError::InvalidResponse("The answer contained no readable object".to_string())
+    })
 }
 
 /// Ask one question about a finished meeting's transcript and return the
@@ -578,21 +579,13 @@ pub async fn ask_about_entry(
     }
 
     let settings = get_settings(app);
-    let llm = match NoteLlm::resolve(&settings) {
-        Ok(llm) => llm,
-        Err(reason) => {
-            info!("Ask for entry {entry_id} refused: {reason:?}");
-            return Ok(MeetingAskOutcome::Failed {
-                reason: match reason {
-                    MeetingNoteFailure::NoProvider => MeetingAskFailure::NoProvider,
-                    MeetingNoteFailure::NoModel => MeetingAskFailure::NoModel,
-                    // `resolve` only refuses for these reasons.
-                    _ => MeetingAskFailure::NoLocalLlm,
-                },
-                detail: None,
-            });
-        }
-    };
+    if let Err(reason) = note_ai::gate(&settings) {
+        info!("Ask for entry {entry_id} refused: {reason:?}");
+        return Ok(MeetingAskOutcome::Failed {
+            reason: MeetingAskFailure::from_note(reason),
+            detail: None,
+        });
+    }
 
     let history = app.state::<Arc<HistoryManager>>();
     let entry = history
@@ -628,28 +621,41 @@ pub async fn ask_about_entry(
     };
     let _ask = AskGuard(entry_id);
 
-    let context = select_context(&units, question);
-    let selected = context.len() < units.len();
-    info!(
-        "Asking about entry {entry_id} over {} of {} transcript parts with model '{}'",
-        context.len(),
-        units.len(),
-        llm.model
-    );
-    let fields = match request_answer(&llm, question, &context, selected, &cancelled).await {
-        Ok(fields) => fields,
-        Err(AskError::Cancelled) => {
-            info!("The ask about entry {entry_id} was cancelled");
+    let ai = match NoteAi::resolve(&settings, app.path().app_data_dir().ok()).await {
+        Ok(ai) => ai,
+        Err(reason) => {
+            info!("Ask for entry {entry_id} refused: {reason:?}");
             return Ok(MeetingAskOutcome::Failed {
-                reason: MeetingAskFailure::Cancelled,
+                reason: MeetingAskFailure::from_note(reason),
                 detail: None,
             });
         }
-        Err(AskError::Unreachable(detail)) => {
-            error!("The ask about entry {entry_id} failed: {detail}");
+    };
+    let context = if note_ai::reads_whole_meeting(&ai.engine) {
+        select_context_within(&units, question, 300_000, usize::MAX)
+    } else {
+        select_context(&units, question)
+    };
+    let selected = context.len() < units.len();
+    info!(
+        "Asking about entry {entry_id} over {} of {} transcript parts with {:?} ('{}')",
+        context.len(),
+        units.len(),
+        ai.provider,
+        ai.model
+    );
+    let fields = match request_answer(&ai, question, &context, selected, &cancelled).await {
+        Ok(fields) => fields,
+        Err(AskError::Engine(error)) => {
+            let reason = MeetingAskFailure::from_note(error.note_failure());
+            if reason == MeetingAskFailure::Cancelled {
+                info!("The ask about entry {entry_id} was cancelled");
+            } else {
+                error!("The ask about entry {entry_id} failed: {error:?}");
+            }
             return Ok(MeetingAskOutcome::Failed {
-                reason: MeetingAskFailure::LlmUnreachable,
-                detail: Some(detail),
+                reason,
+                detail: error.detail(),
             });
         }
         Err(AskError::InvalidResponse(detail)) => {
@@ -665,7 +671,7 @@ pub async fn ask_about_entry(
         found: fields.found,
         answer: fields.answer.trim().to_string(),
         quotes: verified_quotes(&fields, &context),
-        model: llm.model.clone(),
+        model: ai.model.clone(),
     };
     Ok(MeetingAskOutcome::Answered { answer })
 }
@@ -719,6 +725,7 @@ mod tests {
                 meeting_note: None,
                 speaker_names: None,
                 system_audio: None,
+                meeting_note_failure: None,
             }),
         }
     }

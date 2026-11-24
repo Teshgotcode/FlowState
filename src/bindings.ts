@@ -1438,6 +1438,72 @@ async cancelMeetingNote(entryId: number) : Promise<Result<boolean, string>> {
 }
 },
 /**
+ * Choose the AI that writes meeting notes. Dictation is not affected.
+ */
+async setMeetingNoteProvider(provider: MeetingNoteProvider) : Promise<void> {
+    await TAURI_INVOKE("set_meeting_note_provider", { provider });
+},
+/**
+ * Pick the model for one meeting-note provider; an empty string returns to
+ * the provider's default.
+ */
+async setMeetingNoteModel(provider: MeetingNoteProvider, model: string) : Promise<void> {
+    await TAURI_INVOKE("set_meeting_note_model", { provider, model });
+},
+/**
+ * Store the user's agreement to send meeting transcripts (text only) to a
+ * cloud provider. Asked once per provider, the first time it is used.
+ */
+async grantMeetingNoteConsent(provider: MeetingNoteProvider) : Promise<void> {
+    await TAURI_INVOKE("grant_meeting_note_consent", { provider });
+},
+/**
+ * Withdraw the agreement for a cloud provider: no transcript goes there
+ * until the user agrees again.
+ */
+async revokeMeetingNoteConsent(provider: MeetingNoteProvider) : Promise<void> {
+    await TAURI_INVOKE("revoke_meeting_note_consent", { provider });
+},
+/**
+ * Store the user's IDUN API key. The masked placeholder the settings page
+ * shows for a stored key is ignored, so an untouched field keeps the key;
+ * an empty string clears it.
+ */
+async setIdunApiKey(apiKey: string) : Promise<void> {
+    await TAURI_INVOKE("set_idun_api_key", { apiKey });
+},
+/**
+ * Where the CLI was found and whether it is logged in.
+ */
+async checkMeetingNoteCli(cli: AgentCli) : Promise<AgentCliStatus> {
+    return await TAURI_INVOKE("check_meeting_note_cli", { cli });
+},
+/**
+ * Probe the local options the way a note run would.
+ */
+async checkLocalMeetingNoteAi() : Promise<LocalNoteAiStatus> {
+    return await TAURI_INVOKE("check_local_meeting_note_ai");
+},
+/**
+ * IDUN's models with the recommended one first. Fails (with an English
+ * detail for the log) when IDUN cannot be reached, which off the NTNU
+ * network or VPN is the normal answer.
+ */
+async getIdunModels() : Promise<Result<IdunModels, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_idun_models") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether a note is being written for the entry right now.
+ */
+async isMeetingNoteRunning(entryId: number) : Promise<boolean> {
+    return await TAURI_INVOKE("is_meeting_note_running", { entryId });
+},
+/**
  * Ask the local LLM one question about a finished meeting's transcript and
  * return its answer with the transcript parts it cites, so the window can
  * jump to the right timestamp. The whole transcript rides along when it fits
@@ -1733,6 +1799,22 @@ styles: LLMPrompt[];
  */
 postProcessEnabled: boolean }
 /**
+ * The two agent CLIs a note can be written with.
+ */
+export type AgentCli = "claude_code" | "codex"
+/**
+ * What the settings page shows under a CLI option.
+ */
+export type AgentCliStatus = { 
+/**
+ * Where the binary was found; `None` when it was not.
+ */
+path: string | null; 
+/**
+ * Whether the CLI says it is logged in; `None` when it did not answer.
+ */
+logged_in: boolean | null }
+/**
  * The container-level `serde(default)` (backed by the `Default` impl below)
  * guarantees every field — including ones added in the future — falls back to
  * its `get_default_settings()` value when missing from a stored settings
@@ -1828,7 +1910,30 @@ record_system_audio?: boolean;
  * a minute. macOS 14.2+ only (the call app is read from CoreAudio's
  * process list); a recording that never saw a call app never stops.
  */
-meeting_auto_stop?: boolean; debug_mode?: boolean; log_level?: LogLevel; custom_words?: string[]; 
+meeting_auto_stop?: boolean; 
+/**
+ * The AI that writes meeting notes and answers questions about a
+ * meeting: a CLI agent (Claude Code, Codex), a local model, or NTNU
+ * IDUN. Separate from dictation post-processing; `none` until the user
+ * picks one.
+ */
+meeting_note_provider?: MeetingNoteProvider; 
+/**
+ * The model per meeting-note provider (`claude_code`, `codex`, `local`,
+ * `idun`); missing or empty means the provider's own default.
+ */
+meeting_note_models?: Partial<{ [key in string]: string }>; 
+/**
+ * The cloud meeting-note providers the user agreed to send meeting
+ * transcripts (text only) to. A cloud provider without consent never
+ * receives a transcript.
+ */
+meeting_note_consents?: MeetingNoteProvider[]; 
+/**
+ * Secrets of meeting-note providers (the IDUN API key), masked toward
+ * the webview exactly like `post_process_api_keys`.
+ */
+meeting_note_api_keys?: SecretMap; debug_mode?: boolean; log_level?: LogLevel; custom_words?: string[]; 
 /**
  * Words the user pinned in the dictionary. Purely organisational: they
  * sort first and keep their place while the list is ordered by newest.
@@ -2063,7 +2168,13 @@ meeting_app?: string | null;
  * when one was. Its transcript is merged into the segments by
  * timestamp; the recording itself is kept like any other.
  */
-system_audio?: SystemAudioTrack | null }
+system_audio?: SystemAudioTrack | null; 
+/**
+ * Why the last note run for this meeting wrote no note (no AI chosen,
+ * consent missing, the CLI logged out…), so the window can say so
+ * beside the transcript. Cleared when a note is saved.
+ */
+meeting_note_failure?: MeetingNoteFailure | null }
 /**
  * Where a history entry's audio came from, beyond a dictation take. Old
  * entries predate the field and read as `None`; a value this build doesn't
@@ -2079,6 +2190,11 @@ export type HistorySource =
  */
 "note"
 export type HistoryUpdatePayload = { action: "added"; entry: HistoryEntry } | { action: "updated"; entry: HistoryEntry } | { action: "deleted"; id: number } | { action: "toggled"; id: number }
+/**
+ * The models IDUN serves, best first, and the recommended one (the first),
+ * when any model is left after the exclusions.
+ */
+export type IdunModels = { models: string[]; recommended: string | null }
 /**
  * Result of changing keyboard implementation
  */
@@ -2152,6 +2268,18 @@ export type LanguageStatus =
  * Auto can't work here; `language` is used instead.
  */
 { kind: "auto_unavailable"; language: string; reason: AutoUnavailableReason }
+/**
+ * What "Local on this Mac" would use right now.
+ */
+export type LocalNoteAiStatus = { 
+/**
+ * The model a local server would write notes with, when one answers.
+ */
+model: string | null; 
+/**
+ * Whether Apple Intelligence can write them instead.
+ */
+apple_intelligence: boolean }
 export type LogLevel = "trace" | "debug" | "info" | "warn" | "error"
 /**
  * One action item from the meeting: what to do, and who owns it. The owner is
@@ -2192,16 +2320,15 @@ export type MeetingAskFailure =
  */
 "no_transcript" | 
 /**
- * No post-processing provider is selected.
+ * No AI for meeting notes is chosen.
  */
 "no_provider" | 
 /**
- * The selected provider has no model configured.
+ * The chosen AI has no model to use.
  */
 "no_model" | 
 /**
- * The selected provider cannot answer: it is not a local
- * OpenAI-compatible endpoint.
+ * "Local on this Mac" is chosen, but nothing local answers.
  */
 "no_local_llm" | 
 /**
@@ -2223,7 +2350,32 @@ export type MeetingAskFailure =
 /**
  * The user pressed cancel; nothing was shown.
  */
-"cancelled"
+"cancelled" | 
+/**
+ * A cloud AI is chosen but the user has not yet agreed to send the
+ * transcript there.
+ */
+"consent_required" | 
+/**
+ * The chosen CLI is not installed.
+ */
+"not_installed" | 
+/**
+ * The chosen CLI is not logged in.
+ */
+"not_logged_in" | 
+/**
+ * Usage limit, credits or too many requests.
+ */
+"rate_limited" | 
+/**
+ * The AI took too long and was stopped.
+ */
+"timed_out" | 
+/**
+ * IDUN is chosen but no API key is stored, or IDUN refused it.
+ */
+"no_api_key"
 /**
  * What one question comes back with: the answer, or why there is none.
  */
@@ -2243,7 +2395,12 @@ sections?: MeetingSection[]; decisions: string[]; action_items: MeetingActionIte
 /**
  * Unix seconds when the note was generated.
  */
-generated_at: number }
+generated_at: number; 
+/**
+ * Which AI wrote the note ("Made with Claude Code"). Notes written
+ * before the field existed read as `None`.
+ */
+provider?: MeetingNoteProvider | null }
 /**
  * Why a note could not be generated. The frontend maps each reason to a
  * localized message; `detail` never reaches the user, only the log.
@@ -2258,17 +2415,16 @@ export type MeetingNoteFailure =
  */
 "no_transcript" | 
 /**
- * No post-processing provider is selected.
+ * No AI for meeting notes is chosen.
  */
 "no_provider" | 
 /**
- * The selected provider has no model configured.
+ * The chosen AI has no model to use (IDUN listed none).
  */
 "no_model" | 
 /**
- * The selected provider cannot write notes: it is not a local
- * OpenAI-compatible endpoint (a cloud API, or Apple Intelligence, which
- * has no structured-output API).
+ * "Local on this Mac" is chosen, but nothing local answers: no Ollama
+ * or LM Studio server, and no Apple Intelligence.
  */
 "no_local_llm" | 
 /**
@@ -2276,17 +2432,43 @@ export type MeetingNoteFailure =
  */
 "already_generating" | 
 /**
- * The local LLM could not be reached, or answered with an error.
+ * The AI could not be reached (IDUN off the NTNU network), or answered
+ * with an error.
  */
 "llm_unreachable" | 
 /**
- * The local LLM answered, but no note could be read from the answer.
+ * The AI answered, but no note could be read from the answer.
  */
 "invalid_response" | 
 /**
  * The user pressed cancel; nothing was saved.
  */
-"cancelled"
+"cancelled" | 
+/**
+ * A cloud AI is chosen but the user has not yet agreed to send the
+ * transcript there.
+ */
+"consent_required" | 
+/**
+ * The chosen CLI (Claude Code, Codex) is not installed.
+ */
+"not_installed" | 
+/**
+ * The chosen CLI is installed but not logged in, or IDUN refused the key.
+ */
+"not_logged_in" | 
+/**
+ * The service said no for now: usage limit, credits or too many requests.
+ */
+"rate_limited" | 
+/**
+ * The AI took too long and was stopped.
+ */
+"timed_out" | 
+/**
+ * IDUN is chosen but no API key is stored, or IDUN refused it.
+ */
+"no_api_key"
 /**
  * What a click on "generate" comes back with: the note, or why there is none.
  */
@@ -2299,6 +2481,19 @@ export type MeetingNoteOutcome =
  * Nothing was saved; `reason` tells the window what to tell the user.
  */
 { outcome: "failed"; reason: MeetingNoteFailure; detail: string | null }
+/**
+ * The AI meeting notes are written with.
+ */
+export type MeetingNoteProvider = 
+/**
+ * Nothing chosen yet: meetings are saved with their transcript, and the
+ * window asks the user to pick an AI for the note.
+ */
+"none" | "claude_code" | "codex" | 
+/**
+ * Ollama, LM Studio or Apple Intelligence on this machine.
+ */
+"local" | "idun"
 /**
  * One quote an answer cites: the verbatim transcript part it came from and
  * the part's place on the recording's timeline, so the window can jump to

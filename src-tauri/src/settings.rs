@@ -1,5 +1,6 @@
 mod builtin_prompts;
 
+use crate::managers::note_ai::MeetingNoteProvider;
 use crate::utils;
 use builtin_prompts::default_post_process_prompts;
 use log::{debug, error, warn};
@@ -416,7 +417,7 @@ pub enum LanguageDetectionMode {
     Always,
 }
 
-#[derive(Clone, Serialize, Deserialize, Type)]
+#[derive(Clone, Default, Serialize, Deserialize, Type)]
 #[serde(transparent)]
 pub(crate) struct SecretMap(HashMap<String, String>);
 
@@ -585,6 +586,25 @@ pub struct AppSettings {
     /// process list); a recording that never saw a call app never stops.
     #[serde(default = "default_meeting_auto_stop")]
     pub meeting_auto_stop: bool,
+    /// The AI that writes meeting notes and answers questions about a
+    /// meeting: a CLI agent (Claude Code, Codex), a local model, or NTNU
+    /// IDUN. Separate from dictation post-processing; `none` until the user
+    /// picks one.
+    #[serde(default)]
+    pub meeting_note_provider: MeetingNoteProvider,
+    /// The model per meeting-note provider (`claude_code`, `codex`, `local`,
+    /// `idun`); missing or empty means the provider's own default.
+    #[serde(default)]
+    pub meeting_note_models: HashMap<String, String>,
+    /// The cloud meeting-note providers the user agreed to send meeting
+    /// transcripts (text only) to. A cloud provider without consent never
+    /// receives a transcript.
+    #[serde(default)]
+    pub meeting_note_consents: Vec<MeetingNoteProvider>,
+    /// Secrets of meeting-note providers (the IDUN API key), masked toward
+    /// the webview exactly like `post_process_api_keys`.
+    #[serde(default)]
+    pub meeting_note_api_keys: SecretMap,
     #[serde(default = "default_debug_mode")]
     pub debug_mode: bool,
     #[serde(default = "default_log_level")]
@@ -1327,6 +1347,10 @@ pub fn get_default_settings() -> AppSettings {
         meeting_reminder_minutes: default_meeting_reminder_minutes(),
         record_system_audio: default_record_system_audio(),
         meeting_auto_stop: default_meeting_auto_stop(),
+        meeting_note_provider: MeetingNoteProvider::None,
+        meeting_note_models: HashMap::new(),
+        meeting_note_consents: Vec::new(),
+        meeting_note_api_keys: SecretMap::default(),
         debug_mode: false,
         log_level: default_log_level(),
         custom_words: default_custom_words(),

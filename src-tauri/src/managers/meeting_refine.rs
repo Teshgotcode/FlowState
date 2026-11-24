@@ -7,8 +7,9 @@
 //! recognised and write the cleaned text beside them, so the transcript window
 //! still shows what was heard and the note reads cleanly.
 //!
-//! Three limits keep this honest. It only runs on the local LLM the user
-//! configured, so a transcript never leaves the machine. It never summarises:
+//! Three limits keep this honest. It only runs when the meeting-note AI is
+//! "Local on this Mac" and a local server answers, so this automatic pass
+//! never sends a transcript off the machine. It never summarises:
 //! an answer that is much shorter than its chunk is thrown away and the raw
 //! text kept. And the prompt forbids adding anything, because a cleaned
 //! transcript that invents a sentence is worse than a rough one.
@@ -18,7 +19,8 @@ use tauri::AppHandle;
 
 use crate::llm_client;
 use crate::managers::history::HistoryManager;
-use crate::managers::meeting_note::{self, NoteLlm};
+use crate::managers::meeting_note;
+use crate::managers::note_ai::{MeetingNoteProvider, NoteAi, NoteEngine};
 use crate::settings::get_settings;
 
 /// Chunk size in characters. Big enough to keep sentences in context, small
@@ -57,7 +59,14 @@ pub fn refine_meeting_transcript(
     text: &str,
 ) -> Result<usize> {
     let settings = get_settings(app);
-    let Ok(llm) = NoteLlm::resolve(&settings) else {
+    if settings.meeting_note_provider != MeetingNoteProvider::Local {
+        return Ok(0);
+    }
+    let Ok(NoteAi {
+        engine: NoteEngine::Http { llm, idun: false },
+        ..
+    }) = tauri::async_runtime::block_on(NoteAi::resolve(&settings, None))
+    else {
         return Ok(0);
     };
     let pieces = meeting_note::sentences(text);

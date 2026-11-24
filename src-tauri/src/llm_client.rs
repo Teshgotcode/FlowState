@@ -475,6 +475,33 @@ pub async fn send_chat_completion_with_schema(
     json_schema: Option<Value>,
     disable_reasoning: bool,
 ) -> Result<Option<String>, String> {
+    send_chat_completion_with_schema_and_timeout(
+        provider,
+        api_key,
+        model,
+        user_content,
+        system_prompt,
+        json_schema,
+        disable_reasoning,
+        None,
+    )
+    .await
+}
+
+/// [`send_chat_completion_with_schema`] with its own total timeout instead
+/// of the client's one minute: a meeting note over a whole transcript on a
+/// remote service (IDUN) can take several.
+#[allow(clippy::too_many_arguments)]
+pub async fn send_chat_completion_with_schema_and_timeout(
+    provider: &PostProcessProvider,
+    api_key: String,
+    model: &str,
+    user_content: String,
+    system_prompt: Option<String>,
+    json_schema: Option<Value>,
+    disable_reasoning: bool,
+    timeout: Option<Duration>,
+) -> Result<Option<String>, String> {
     // The Messages API has no `/chat/completions`; posting there is a 404 on
     // every take. Branch exactly like `send_chat_completion`, with the schema
     // carried the way this format supports it.
@@ -544,9 +571,11 @@ pub async fn send_chat_completion_with_schema(
         reasoning,
     };
 
-    let mut response = client
-        .post(&url)
-        .json(&request_body)
+    let with_timeout = |request: reqwest::RequestBuilder| match timeout {
+        Some(timeout) => request.timeout(timeout),
+        None => request,
+    };
+    let mut response = with_timeout(client.post(&url).json(&request_body))
         .send()
         .await
         .map_err(|e| report_reqwest_error("HTTP request failed", &e))?;
@@ -573,9 +602,7 @@ pub async fn send_chat_completion_with_schema(
         );
 
         request_body.reasoning = ReasoningParams::default();
-        response = client
-            .post(&url)
-            .json(&request_body)
+        response = with_timeout(client.post(&url).json(&request_body))
             .send()
             .await
             .map_err(|e| report_reqwest_error("HTTP retry failed", &e))?;

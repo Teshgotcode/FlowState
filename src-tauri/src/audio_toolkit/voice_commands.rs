@@ -14,6 +14,9 @@
 //!   continues afterwards, so "Jeg liker komma" keeps the plain word.
 //! * A command preceded by a "mention" word ("et komma", "a period") is left
 //!   alone — the speaker is talking about the character, not dictating it.
+//! * Quotation marks come in pairs: "sitat … slutt sitat" (or "quote … end
+//!   quote") only becomes «…» / “…” when the closing command follows with
+//!   words in between. A lone "sitat" or "quote" is an ordinary word.
 
 use super::text::OutputLanguageEvidence;
 
@@ -180,6 +183,198 @@ const ENGLISH_MENTION_WORDS: &[&str] = &[
     "a", "an", "the", "this", "that", "about", "called", "call", "means", "mean", "like", "likes",
     "liked", "love", "loves", "hate", "hates", "forgot", "use", "uses", "need", "needs",
 ];
+
+/// Spoken quotation commands for one language: how a quote opens, how it
+/// closes, and the marks it becomes.
+struct QuoteCommands {
+    openers: &'static [&'static [&'static str]],
+    closers: &'static [&'static [&'static str]],
+    open_mark: &'static str,
+    close_mark: &'static str,
+    mention_words: &'static [&'static str],
+}
+
+/// Norwegian: «…». "sitat" or "anførselstegn" opens, "slutt sitat" or
+/// "sitat slutt" (and the same with "anførselstegn") closes.
+const NORWEGIAN_QUOTES: QuoteCommands = QuoteCommands {
+    openers: &[&["åpne", "sitat"], &["sitat"], &["anførselstegn"]],
+    closers: &[
+        &["slutt", "sitat"],
+        &["sitat", "slutt"],
+        &["slutt", "anførselstegn"],
+        &["anførselstegn", "slutt"],
+        &["lukk", "sitat"],
+    ],
+    open_mark: "«",
+    close_mark: "»",
+    mention_words: NORWEGIAN_QUOTE_MENTIONS,
+};
+
+/// English: “…”. "quote" or "open quote" opens, "end quote", "close quote"
+/// or "unquote" closes.
+const ENGLISH_QUOTES: QuoteCommands = QuoteCommands {
+    openers: &[&["open", "quote"], &["begin", "quote"], &["quote"]],
+    closers: &[
+        &["end", "quote"],
+        &["close", "quote"],
+        &["end", "of", "quote"],
+        &["unquote"],
+    ],
+    open_mark: "\u{201C}",
+    close_mark: "\u{201D}",
+    mention_words: ENGLISH_QUOTE_MENTIONS,
+};
+
+/// Words before "sitat" that make it the noun ("et sitat fra boka"). Verbs
+/// of saying ("sa", "skrev") are not here: they introduce direct speech.
+const NORWEGIAN_QUOTE_MENTIONS: &[&str] = &[
+    "et", "en", "ei", "dette", "det", "sitt", "mitt", "ditt", "vårt", "hans", "hennes", "fint",
+    "godt", "kjent", "kjente", "berømte", "ingen", "om", "betyr", "heter", "liker", "bruker",
+    "brukte", "trenger",
+];
+
+/// Words before "quote" that make it the noun or a verb ("a quote", "can
+/// you quote me", "to quote").
+const ENGLISH_QUOTE_MENTIONS: &[&str] = &[
+    "a", "an", "the", "this", "that", "my", "your", "his", "her", "our", "their", "famous",
+    "about", "for", "to", "can", "could", "would", "will", "should", "please", "dont", "don",
+    "not", "price", "get", "got", "need", "needs", "like", "love", "use",
+];
+
+fn quotes_for_language(lang: &str) -> Option<&'static QuoteCommands> {
+    let base = lang.split(&['-', '_'][..]).next().unwrap_or(lang);
+    match base {
+        "nb" | "nn" | "no" => Some(&NORWEGIAN_QUOTES),
+        "en" => Some(&ENGLISH_QUOTES),
+        _ => None,
+    }
+}
+
+/// The phrase among `phrases` that starts at word `at`, as (words, last
+/// token index). Phrase words must be separated by plain whitespace and the
+/// phrase must not be glued into a hyphenated compound.
+fn phrase_at(
+    tokens: &[Token],
+    words: &[(usize, String)],
+    at: usize,
+    phrases: &[&'static [&'static str]],
+) -> Option<(usize, usize)> {
+    'phrases: for phrase in phrases {
+        if at + phrase.len() > words.len() {
+            continue;
+        }
+        let mut last_token = words[at].0;
+        if words[at].1 != phrase[0] {
+            continue;
+        }
+        for (offset, spoken) in phrase.iter().enumerate().skip(1) {
+            match next_word_after(tokens, last_token) {
+                Some((index, true)) if words[at + offset].0 == index && words[at + offset].1 == *spoken => {
+                    last_token = index;
+                }
+                _ => continue 'phrases,
+            }
+        }
+        if hyphen_attached(tokens, words[at].0, last_token) {
+            continue;
+        }
+        return Some((phrase.len(), last_token));
+    }
+    None
+}
+
+/// Rewrites paired spoken quotation commands into quotation marks:
+/// "Han sa sitat jeg kommer slutt sitat" → "Han sa «jeg kommer»". An
+/// opener without a closer after it, an opener right after a mention word
+/// ("et sitat"), and an empty pair ("quote unquote") are left as words.
+fn apply_quote_commands(text: &str, quotes: &QuoteCommands) -> String {
+    let tokens = tokenize(text);
+    let words: Vec<(usize, String)> = tokens
+        .iter()
+        .enumerate()
+        .filter(|(_, token)| token.is_word)
+        .map(|(index, token)| (index, token.text.to_lowercase()))
+        .collect();
+
+    // (first token, last token, is_open) for every command that becomes a mark.
+    let mut marks: Vec<(usize, usize, bool)> = Vec::new();
+    let mut at = 0usize;
+    while at < words.len() {
+        // A closer where no quote is open is just words ("sitat slutt" in a
+        // sentence of its own); skip it whole so its "sitat" never opens.
+        if let Some((length, _)) = phrase_at(&tokens, &words, at, quotes.closers) {
+            at += length;
+            continue;
+        }
+        let mentioned = at > 0 && quotes.mention_words.contains(&words[at - 1].1.as_str());
+        let Some((open_len, open_last)) = (!mentioned)
+            .then(|| phrase_at(&tokens, &words, at, quotes.openers))
+            .flatten()
+        else {
+            at += 1;
+            continue;
+        };
+        // The nearest closer after at least one quoted word.
+        let mut close = None;
+        let mut probe = at + open_len + 1;
+        while probe < words.len() {
+            if let Some((close_len, close_last)) = phrase_at(&tokens, &words, probe, quotes.closers) {
+                close = Some((probe, close_len, close_last));
+                break;
+            }
+            // A second opener before any closer: the first one was a word.
+            if phrase_at(&tokens, &words, probe, quotes.openers).is_some() {
+                break;
+            }
+            probe += 1;
+        }
+        match close {
+            Some((close_at, close_len, close_last)) => {
+                marks.push((words[at].0, open_last, true));
+                marks.push((words[close_at].0, close_last, false));
+                at = close_at + close_len;
+            }
+            None => at += 1,
+        }
+    }
+    if marks.is_empty() {
+        return text.to_string();
+    }
+
+    let mut out = String::with_capacity(text.len());
+    let mut token_index = 0usize;
+    let mut marks = marks.into_iter().peekable();
+    // Set after an opening mark: the next word takes the opener's capital.
+    let mut capital_owed = false;
+    while token_index < tokens.len() {
+        if let Some(&(first, last, is_open)) = marks.peek() {
+            if token_index == first {
+                marks.next();
+                if is_open {
+                    capital_owed = tokens[first]
+                        .text
+                        .chars()
+                        .next()
+                        .is_some_and(char::is_uppercase);
+                    out.push_str(quotes.open_mark);
+                    // The quote hugs its first word.
+                    token_index = match next_word_after(&tokens, last) {
+                        Some((next, true)) => next,
+                        _ => last + 1,
+                    };
+                } else {
+                    trim_trailing_spaces(&mut out);
+                    out.push_str(quotes.close_mark);
+                    token_index = last + 1;
+                }
+                continue;
+            }
+        }
+        push_restoring_capital(&mut out, &tokens[token_index].text, &mut capital_owed);
+        token_index += 1;
+    }
+    out
+}
 
 /// Command table plus mention-guard words for a transcribed-output language.
 fn table_for_language(lang: &str) -> Option<(&'static [VoiceCommand], &'static [&'static str])> {
@@ -363,6 +558,20 @@ pub fn apply_voice_commands(
     let Some((commands, mention_words)) = language.language().and_then(table_for_language) else {
         return text.to_string();
     };
+    let punctuated = apply_punctuation_commands(text, commands, mention_words);
+    // Quotes run last, so punctuation dictated inside a quote is already in
+    // place when the closing mark hugs the quote's last word.
+    match language.language().and_then(quotes_for_language) {
+        Some(quotes) => apply_quote_commands(&punctuated, quotes),
+        None => punctuated,
+    }
+}
+
+fn apply_punctuation_commands(
+    text: &str,
+    commands: &'static [VoiceCommand],
+    mention_words: &'static [&'static str],
+) -> String {
 
     let tokens = tokenize(text);
     let words: Vec<(usize, String)> = tokens
@@ -587,5 +796,108 @@ mod tests {
     fn colon_and_mid_sentence_comma() {
         assert_eq!(no("Listen kolon eple og banan"), "Listen: eple og banan");
         assert_eq!(no("Hei komma dette er en test"), "Hei, dette er en test");
+    }
+
+    /* ---- quotation marks ---- */
+
+    #[test]
+    fn norwegian_quote_pairs_become_guillemets() {
+        assert_eq!(
+            no("Han sa sitat jeg kommer i morgen slutt sitat og gikk"),
+            "Han sa «jeg kommer i morgen» og gikk"
+        );
+        assert_eq!(
+            no("Hun skrev anførselstegn ferdig anførselstegn slutt i loggen"),
+            "Hun skrev «ferdig» i loggen"
+        );
+        assert_eq!(
+            no("Han sa sitat vi er ferdige sitat slutt"),
+            "Han sa «vi er ferdige»"
+        );
+        assert_eq!(no("Sitat hei alle sammen slutt sitat"), "«Hei alle sammen»");
+    }
+
+    #[test]
+    fn english_quote_pairs_become_curly_quotes() {
+        assert_eq!(
+            en("She said quote I will be late end quote and left"),
+            "She said \u{201C}I will be late\u{201D} and left"
+        );
+        assert_eq!(
+            en("He wrote open quote done close quote"),
+            "He wrote \u{201C}done\u{201D}"
+        );
+        assert_eq!(en("quote ship it unquote"), "\u{201C}ship it\u{201D}");
+    }
+
+    #[test]
+    fn quote_marks_follow_the_dictation_language() {
+        assert_eq!(no("sitat ja slutt sitat"), "«ja»");
+        assert_eq!(en("quote yes end quote"), "\u{201C}yes\u{201D}");
+        // A language without a table keeps the words.
+        assert_eq!(
+            apply_voice_commands(
+                "quote yes end quote",
+                &OutputLanguageEvidence::UserSelected("de".into()),
+                true
+            ),
+            "quote yes end quote"
+        );
+    }
+
+    #[test]
+    fn dictated_punctuation_inside_a_quote_stays_inside() {
+        assert_eq!(
+            no("Han sa sitat jeg kommer punktum slutt sitat og gikk"),
+            "Han sa «jeg kommer.» og gikk"
+        );
+    }
+
+    #[test]
+    fn ordinary_uses_of_quote_words_are_left_alone() {
+        // No closing command: the word is the noun.
+        assert_eq!(
+            no("Dette sitatet er fra boka og sitat er et fint ord"),
+            "Dette sitatet er fra boka og sitat er et fint ord"
+        );
+        assert_eq!(no("Jeg fant et sitat fra Ibsen"), "Jeg fant et sitat fra Ibsen");
+        assert_eq!(
+            en("Can you send me a quote for the job"),
+            "Can you send me a quote for the job"
+        );
+        // A mention word before the opener keeps it a noun even when a
+        // closer follows later.
+        assert_eq!(
+            no("Les et sitat fra boka slutt sitat"),
+            "Les et sitat fra boka slutt sitat"
+        );
+        assert_eq!(
+            en("I want to quote the report end quote"),
+            "I want to quote the report end quote"
+        );
+        // An empty pair is the idiom, not a quote.
+        assert_eq!(
+            en("these so called quote unquote experts"),
+            "these so called quote unquote experts"
+        );
+        // A closer with nothing open is just words.
+        assert_eq!(no("Det var slutt sitat for i dag"), "Det var slutt sitat for i dag");
+        // Compounds never match.
+        assert_eq!(
+            no("sitat-ordet og slutt sitat"),
+            "sitat-ordet og slutt sitat"
+        );
+    }
+
+    #[test]
+    fn the_toggle_turns_quote_commands_off() {
+        assert_eq!(
+            apply_voice_commands(
+                "sitat ja slutt sitat",
+                &OutputLanguageEvidence::UserSelected("nb".into()),
+                false
+            ),
+            "sitat ja slutt sitat"
+        );
     }
 }

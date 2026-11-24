@@ -451,6 +451,18 @@ impl TranscriptionJobManager {
                     Ok(chunks) => info!("Meeting {} cleaned in {chunks} chunks", entry.id),
                     Err(e) => warn!("Meeting {}'s transcript was not cleaned: {e}", entry.id),
                 }
+                // The note is written in the background with the AI chosen
+                // for meeting notes; a meeting that already has one (a
+                // re-transcription) keeps it until the user asks again.
+                let has_note = current
+                    .metadata
+                    .as_ref()
+                    .is_some_and(|metadata| metadata.meeting_note.is_some());
+                if !has_note {
+                    crate::managers::meeting_note::generate_after_transcription(
+                        &self.app, entry.id,
+                    );
+                }
             }
         }
         Ok(())

@@ -1,29 +1,31 @@
-//! The meeting note: a draft summary a local LLM writes over a finished
-//! meeting's transcript, on an explicit click and nothing else. The note has
-//! four fields — a short summary, decisions, action items (with an owner only
-//! when the transcript names one) and open questions — and is kept beside the
-//! transcript, in the entry's metadata; the transcript itself is never
-//! touched, and nothing about the note leaves the machine.
+//! The meeting note: a draft summary an AI writes over a finished meeting's
+//! transcript, when the meeting has been transcribed and again on the
+//! user's click. The note has a lead summary, topic sections, decisions,
+//! action items (with an owner only when the transcript names one) and open
+//! questions, and is kept beside the transcript, in the entry's metadata;
+//! the transcript itself is never touched.
 //!
-//! The transcript of a long meeting does not fit the context of a small local
-//! model, so the note is built as map-reduce: the transcript is chunked on
-//! sentence boundaries, one structured call extracts a partial note per chunk,
-//! and the partial notes are merged in batches until one note remains. The
-//! only network traffic of a run is the configured post-processing endpoint,
-//! and [`NoteLlm::resolve`] refuses any endpoint that is not loopback, so
-//! the note can never leave the machine even if the provider list holds a
-//! cloud API.
+//! Which AI writes it is the meeting-note setting ([`note_ai`]), separate
+//! from dictation post-processing: a CLI agent the user already has (Claude
+//! Code, Codex), a local model, or NTNU IDUN. A cloud choice only runs once
+//! the user has consented to sending the transcript there.
+//!
+//! A long meeting does not fit the context of a small local model, so the
+//! note is built as map-reduce: the transcript is chunked on sentence
+//! boundaries, one structured call extracts a partial note per chunk, and
+//! the partial notes are merged in batches until one note remains. The big
+//! models behind the CLIs and IDUN read the whole meeting in one call.
 //!
 //! When the entry carries the user's scratchpad notes, they ride along on
 //! every extraction call as hints the model weaves in, never text it copies:
 //! an entry without notes produces exactly the prompt that came before them.
 
-use crate::actions::{complete_unless_cancelled, first_json_object};
-use crate::llm_client;
+use crate::actions::first_json_object;
 use crate::managers::history::{HistoryEntry, HistoryManager, HistorySource};
+use crate::managers::note_ai::{self, MeetingNoteProvider, NoteAi};
 use crate::managers::speaker_labels;
 use crate::managers::transcription::TranscriptSegment;
-use crate::settings::{get_settings, AppSettings, PostProcessApiFormat, PostProcessProvider};
+use crate::settings::{get_settings, PostProcessProvider};
 use anyhow::{anyhow, Result};
 use log::{error, info};
 use serde::{Deserialize, Serialize};
@@ -31,7 +33,7 @@ use specta::Type;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// Characters of transcript one extraction call sees. Norwegian runs at
 /// roughly three characters per token, so a chunk is about 1200 tokens of
@@ -88,10 +90,14 @@ pub struct MeetingNote {
     pub model: String,
     /// Unix seconds when the note was generated.
     pub generated_at: i64,
+    /// Which AI wrote the note ("Made with Claude Code"). Notes written
+    /// before the field existed read as `None`.
+    #[serde(default)]
+    pub provider: Option<MeetingNoteProvider>,
 }
 
 impl MeetingNote {
-    fn from_fields(fields: NoteFields, model: String) -> Self {
+    fn from_fields(fields: NoteFields, model: String, provider: MeetingNoteProvider) -> Self {
         Self {
             summary: fields.summary,
             sections: fields.sections,
@@ -100,6 +106,7 @@ impl MeetingNote {
             open_questions: fields.open_questions,
             model,
             generated_at: chrono::Utc::now().timestamp(),
+            provider: Some(provider),
         }
     }
 }
@@ -113,22 +120,35 @@ pub enum MeetingNoteFailure {
     NotAMeeting,
     /// The entry has no transcript to make a note of.
     NoTranscript,
-    /// No post-processing provider is selected.
+    /// No AI for meeting notes is chosen.
     NoProvider,
-    /// The selected provider has no model configured.
+    /// The chosen AI has no model to use (IDUN listed none).
     NoModel,
-    /// The selected provider cannot write notes: it is not a local
-    /// OpenAI-compatible endpoint (a cloud API, or Apple Intelligence, which
-    /// has no structured-output API).
+    /// "Local on this Mac" is chosen, but nothing local answers: no Ollama
+    /// or LM Studio server, and no Apple Intelligence.
     NoLocalLlm,
     /// A generation is already running for this entry.
     AlreadyGenerating,
-    /// The local LLM could not be reached, or answered with an error.
+    /// The AI could not be reached (IDUN off the NTNU network), or answered
+    /// with an error.
     LlmUnreachable,
-    /// The local LLM answered, but no note could be read from the answer.
+    /// The AI answered, but no note could be read from the answer.
     InvalidResponse,
     /// The user pressed cancel; nothing was saved.
     Cancelled,
+    /// A cloud AI is chosen but the user has not yet agreed to send the
+    /// transcript there.
+    ConsentRequired,
+    /// The chosen CLI (Claude Code, Codex) is not installed.
+    NotInstalled,
+    /// The chosen CLI is installed but not logged in, or IDUN refused the key.
+    NotLoggedIn,
+    /// The service said no for now: usage limit, credits or too many requests.
+    RateLimited,
+    /// The AI took too long and was stopped.
+    TimedOut,
+    /// IDUN is chosen but no API key is stored, or IDUN refused it.
+    NoApiKey,
 }
 
 /// What a click on "generate" comes back with: the note, or why there is none.
@@ -144,57 +164,16 @@ pub enum MeetingNoteOutcome {
     },
 }
 
-/* ---------- the local LLM the note is allowed to talk to --------------- */
+/* ---------- an OpenAI-compatible endpoint ---------------------------------- */
 
-/// The endpoint, model and key one note run uses, resolved once from the
-/// post-processing settings. The same LLM the user configured for dictation
-/// cleanup writes the notes; there is no separate note configuration.
+/// The endpoint, model and key of an HTTP note engine: a local server or
+/// IDUN ([`note_ai::NoteEngine::Http`]).
 #[derive(Clone, Debug)]
 pub(crate) struct NoteLlm {
     pub(crate) provider: PostProcessProvider,
     pub(crate) model: String,
     pub(crate) api_key: String,
     pub(crate) disable_reasoning: bool,
-}
-
-impl NoteLlm {
-    /// Resolve the note's LLM from the post-processing settings, refusing
-    /// everything that is not a local OpenAI-compatible endpoint. This is the
-    /// privacy gate of the feature: a run can only ever reach loopback.
-    pub(crate) fn resolve(settings: &AppSettings) -> Result<Self, MeetingNoteFailure> {
-        let provider = settings
-            .active_post_process_provider()
-            .cloned()
-            .ok_or(MeetingNoteFailure::NoProvider)?;
-        let model = settings
-            .post_process_models
-            .get(&provider.id)
-            .cloned()
-            .unwrap_or_default();
-        if model.trim().is_empty() {
-            return Err(MeetingNoteFailure::NoModel);
-        }
-        // Structured output rides on /chat/completions; an Anthropic-format
-        // endpoint has no such route, and Apple Intelligence is not an HTTP
-        // endpoint at all. Both are refused rather than half-supported.
-        if provider.api_format != PostProcessApiFormat::OpenAi
-            || !is_local_llm_endpoint(&provider.base_url)
-        {
-            return Err(MeetingNoteFailure::NoLocalLlm);
-        }
-        let api_key = settings
-            .post_process_api_keys
-            .get(&provider.id)
-            .cloned()
-            .unwrap_or_default();
-        let disable_reasoning = matches!(provider.id.as_str(), "custom" | "openrouter");
-        Ok(Self {
-            provider,
-            model,
-            api_key,
-            disable_reasoning,
-        })
-    }
 }
 
 /// Whether an endpoint base URL points at this machine: `localhost`, a
@@ -523,6 +502,11 @@ const JSON_ONLY_INSTRUCTIONS: &str = "Respond with only a JSON object with exact
 /// adapts Yogurt's steering rules (Frigade, MIT; NOTICE).
 const EXTRACT_NOTES_RULES: &str = "The transcript may be followed by a <notes> block: notes the user typed before or during the meeting, showing what they care about and flagged, and facts they know that may not have been said. The notes are hints for the note, never text to copy. What they flagged gets its own section or bullet. A fact they typed that the transcript lacks goes into the topic it belongs to. Write it all in your own words: never copy their lines, labels, headings or numbering, and never give their notes a section of their own. A plan-like item from their notes goes in only if the transcript shows it was asked or done. For this part, use only what the transcript and the notes say: never invent names, dates, numbers or tasks.";
 
+/// Appended to [`EXTRACT_SYSTEM_PROMPT`] when one call reads the whole
+/// meeting (a CLI agent, IDUN): the one extraction is the final note, so its
+/// summary takes the merged note's shape. The chunked prompt stays as it was.
+const WHOLE_MEETING_RULE: &str = "This part is the whole meeting: write summary as one paragraph of 3-5 short sentences that says what the meeting was about, who took part when the transcript names them, and where it landed.";
+
 /// One sentence appended to [`MERGE_SYSTEM_PROMPT`] when the meeting has
 /// notes, so facts that came from them survive the merge.
 const MERGE_NOTES_RULE: &str = "The partial notes may carry facts from the user's own notes that the transcript never said; keep those facts in the merged note.";
@@ -586,85 +570,50 @@ fn parse_note_fields(content: &str) -> Option<NoteFields> {
 /// Why a run stopped without a note.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum NoteGenerationError {
-    /// The user pressed cancel.
-    Cancelled,
-    /// The endpoint could not be reached, or answered with an HTTP error.
-    Unreachable(String),
+    /// The engine gave no answer: cancel, unreachable, not logged in…
+    Engine(note_ai::EngineError),
     /// An answer arrived, but no note could be read from it.
     InvalidResponse(String),
 }
 
-/// One structured call to the note's LLM, with a cancellation check that also
-/// aborts an in-flight request, and a prompt-only fallback for endpoints that
-/// reject structured output (older local servers).
-async fn request_note_fields(
-    llm: &NoteLlm,
-    system_prompt: &str,
-    user_content: String,
-    cancelled: &AtomicBool,
-) -> Result<NoteFields, NoteGenerationError> {
-    let is_cancelled = || cancelled.load(Ordering::Relaxed);
-    let call = llm_client::send_chat_completion_with_schema(
-        &llm.provider,
-        llm.api_key.clone(),
-        &llm.model,
-        user_content.clone(),
-        Some(system_prompt.to_string()),
-        Some(note_json_schema()),
-        llm.disable_reasoning,
-    );
-    // The poll keeps the request itself droppable, so cancel stops an
-    // in-flight call, not just the calls after it.
-    let answer = match complete_unless_cancelled(call, is_cancelled).await {
-        Some(answer) => answer,
-        None => return Err(NoteGenerationError::Cancelled),
-    };
-    match answer {
-        Ok(Some(content)) => parse_note_fields(&content).ok_or_else(|| {
-            NoteGenerationError::InvalidResponse(
-                "The answer contained no readable note".to_string(),
-            )
-        }),
-        Ok(None) => Err(NoteGenerationError::InvalidResponse(
-            "The model returned no content".to_string(),
-        )),
-        Err(detail) => {
-            // An endpoint that rejects the structured request outright (400/422)
-            // is almost always one without structured-output support; ask once
-            // more without the schema, demanding pure JSON in the prompt.
-            if !detail.contains("status 400") && !detail.contains("status 422") {
-                return Err(NoteGenerationError::Unreachable(detail));
-            }
-            info!("Endpoint rejected structured output; retrying with a JSON-only prompt");
-            // The plain request has no system message, so the instructions
-            // (and the notes rules, when the meeting has notes) lead the
-            // prompt instead of being dropped.
-            let fallback_prompt =
-                format!("{system_prompt}\n\n{user_content}\n\n{JSON_ONLY_INSTRUCTIONS}");
-            let call = llm_client::send_chat_completion(
-                &llm.provider,
-                llm.api_key.clone(),
-                &llm.model,
-                fallback_prompt,
-                llm.disable_reasoning,
-            );
-            let answer = match complete_unless_cancelled(call, is_cancelled).await {
-                Some(answer) => answer,
-                None => return Err(NoteGenerationError::Cancelled),
-            };
-            match answer {
-                Ok(Some(content)) => parse_note_fields(&content).ok_or_else(|| {
-                    NoteGenerationError::InvalidResponse(
-                        "The fallback answer contained no readable note".to_string(),
-                    )
-                }),
-                Ok(None) => Err(NoteGenerationError::InvalidResponse(
-                    "The model returned no content".to_string(),
-                )),
-                Err(detail) => Err(NoteGenerationError::Unreachable(detail)),
-            }
+impl NoteGenerationError {
+    fn failure(&self) -> MeetingNoteFailure {
+        match self {
+            NoteGenerationError::Engine(error) => error.note_failure(),
+            NoteGenerationError::InvalidResponse(_) => MeetingNoteFailure::InvalidResponse,
         }
     }
+
+    fn detail(&self) -> Option<String> {
+        match self {
+            NoteGenerationError::Engine(error) => error.detail(),
+            NoteGenerationError::InvalidResponse(detail) => Some(detail.clone()),
+        }
+    }
+}
+
+/// One call to the run's AI for note fields: structured output where the
+/// engine has it, a JSON-only prompt where it does not, and a cancel that
+/// stops the call in flight.
+async fn request_note_fields(
+    ai: &NoteAi,
+    system_prompt: &str,
+    user_content: String,
+    cancelled: &Arc<AtomicBool>,
+) -> Result<NoteFields, NoteGenerationError> {
+    let content = note_ai::complete_json(
+        ai,
+        system_prompt,
+        user_content,
+        note_json_schema(),
+        JSON_ONLY_INSTRUCTIONS,
+        cancelled,
+    )
+    .await
+    .map_err(NoteGenerationError::Engine)?;
+    parse_note_fields(&content).ok_or_else(|| {
+        NoteGenerationError::InvalidResponse("The answer contained no readable note".to_string())
+    })
 }
 
 /// Build the note over the transcript's chunks: extract a partial note per
@@ -674,11 +623,11 @@ async fn request_note_fields(
 /// to keep their facts. Stops with [`NoteGenerationError::Cancelled`] as
 /// soon as the cancel flag is set, between calls and inside one.
 async fn generate_note_fields(
-    llm: &NoteLlm,
+    ai: &NoteAi,
     chunks: &[String],
     notes: &str,
     labeled: bool,
-    cancelled: &AtomicBool,
+    cancelled: &Arc<AtomicBool>,
 ) -> Result<NoteFields, NoteGenerationError> {
     let total = chunks.len();
     let notes = notes_block(notes);
@@ -694,6 +643,9 @@ async fn generate_note_fields(
         extract_system_prompt = format!("{extract_system_prompt} {EXTRACT_NOTES_RULES}");
         merge_system_prompt = format!("{merge_system_prompt} {MERGE_NOTES_RULE}");
     }
+    if total == 1 && note_ai::reads_whole_meeting(&ai.engine) {
+        extract_system_prompt = format!("{extract_system_prompt} {WHOLE_MEETING_RULE}");
+    }
     let mut partials = Vec::with_capacity(total);
     for (index, chunk) in chunks.iter().enumerate() {
         let user_content = format!(
@@ -702,7 +654,7 @@ async fn generate_note_fields(
             total
         );
         partials
-            .push(request_note_fields(llm, &extract_system_prompt, user_content, cancelled).await?);
+            .push(request_note_fields(ai, &extract_system_prompt, user_content, cancelled).await?);
     }
 
     let mut level = partials;
@@ -715,7 +667,7 @@ async fn generate_note_fields(
                 batch.len()
             );
             merged.push(
-                request_note_fields(llm, &merge_system_prompt, user_content, cancelled).await?,
+                request_note_fields(ai, &merge_system_prompt, user_content, cancelled).await?,
             );
         }
         level = merged;
@@ -746,6 +698,12 @@ fn register_run(entry_id: i64) -> Option<Arc<AtomicBool>> {
     Some(flag)
 }
 
+/// Whether a note run is in flight for `entry_id` (the window shows
+/// "writing the note" instead of the "no note" banner meanwhile).
+pub fn is_running(entry_id: i64) -> bool {
+    runs().lock().unwrap().contains_key(&entry_id)
+}
+
 /// Ask the run of `entry_id` to stop; `true` when a run was running.
 pub fn cancel_run(entry_id: i64) -> bool {
     match runs().lock().unwrap().get(&entry_id) {
@@ -773,23 +731,69 @@ impl Drop for RunGuard {
 
 /* ---------- the entry-facing run ----------------------------------------- */
 
-/// Generate the meeting note for a history entry: resolve the local LLM, read
-/// the entry's transcript, chunk it, run the extraction and merge, and save
-/// the note on the entry's metadata. The user's scratchpad notes, when the
-/// entry has any, ride along as hints; the transcript is never modified, and
-/// nothing is saved unless a whole note came back.
+/// The event the windows follow while a note is written: `running` turns
+/// true when a run starts and false when it ends, however it ends.
+pub const NOTE_RUN_EVENT: &str = "meeting-note-run";
+
+#[derive(Clone, Serialize)]
+struct NoteRunPayload {
+    entry_id: i64,
+    running: bool,
+}
+
+/// Generate the meeting note for a history entry: resolve the meeting-note
+/// AI, read the entry's transcript, chunk it for that AI, run the extraction
+/// and merge, and save the note on the entry's metadata. The user's
+/// scratchpad notes, when the entry has any, ride along as hints; the
+/// transcript is never modified, and nothing is saved unless a whole note
+/// came back. A failure is recorded on the entry (cleared by the next
+/// success), so the window can say why there is no note.
 pub async fn generate_for_entry(app: &AppHandle, entry_id: i64) -> Result<MeetingNoteOutcome> {
-    let settings = get_settings(app);
-    let llm = match NoteLlm::resolve(&settings) {
-        Ok(llm) => llm,
-        Err(reason) => {
-            info!("Meeting note for entry {entry_id} refused: {reason:?}");
-            return Ok(MeetingNoteOutcome::Failed {
-                reason,
-                detail: None,
-            });
+    let outcome = run_for_entry(app, entry_id).await?;
+    if let MeetingNoteOutcome::Failed { reason, .. } = &outcome {
+        // A refused double click or a cancel says nothing about the meeting.
+        if !matches!(
+            reason,
+            MeetingNoteFailure::AlreadyGenerating
+                | MeetingNoteFailure::Cancelled
+                | MeetingNoteFailure::NotAMeeting
+        ) {
+            let history = app.state::<Arc<HistoryManager>>();
+            if let Err(e) = history.save_meeting_note_failure(entry_id, Some(*reason)) {
+                error!("Could not record why entry {entry_id} has no note: {e}");
+            }
         }
-    };
+    }
+    Ok(outcome)
+}
+
+/// Write the note now that a meeting's transcript is ready, when an AI is
+/// chosen. Runs in the background; a refusal (nothing chosen, no consent
+/// yet) is recorded on the entry for the window's banner, and nothing is
+/// sent anywhere without the user's consent.
+pub fn generate_after_transcription(app: &AppHandle, entry_id: i64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match generate_for_entry(&app, entry_id).await {
+            Ok(MeetingNoteOutcome::Generated { .. }) => {}
+            Ok(MeetingNoteOutcome::Failed { reason, .. }) => {
+                info!("No automatic note for meeting {entry_id}: {reason:?}")
+            }
+            Err(e) => error!("Automatic note for meeting {entry_id} failed: {e}"),
+        }
+    });
+}
+
+async fn run_for_entry(app: &AppHandle, entry_id: i64) -> Result<MeetingNoteOutcome> {
+    let settings = get_settings(app);
+    // Cheap refusals first, before any machine or network check.
+    if let Err(reason) = note_ai::gate(&settings) {
+        info!("Meeting note for entry {entry_id} refused: {reason:?}");
+        return Ok(MeetingNoteOutcome::Failed {
+            reason,
+            detail: None,
+        });
+    }
 
     let history = app.state::<Arc<HistoryManager>>();
     let entry = history
@@ -810,8 +814,7 @@ pub async fn generate_for_entry(app: &AppHandle, entry_id: i64) -> Result<Meetin
     }
 
     let TranscriptPieces { pieces, labeled } = transcript_pieces(&entry);
-    let chunks = pack_chunks(&pieces, CHUNK_TARGET_CHARS);
-    if chunks.is_empty() {
+    if pieces.iter().all(|piece| piece.trim().is_empty()) {
         return Ok(MeetingNoteOutcome::Failed {
             reason: MeetingNoteFailure::NoTranscript,
             detail: None,
@@ -825,57 +828,87 @@ pub async fn generate_for_entry(app: &AppHandle, entry_id: i64) -> Result<Meetin
         });
     };
     let _run = RunGuard(entry_id);
+    let _ = app.emit(
+        NOTE_RUN_EVENT,
+        NoteRunPayload {
+            entry_id,
+            running: true,
+        },
+    );
+    let _announce_end = AnnounceEnd(app.clone(), entry_id);
+
+    let ai = match NoteAi::resolve(&settings, app.path().app_data_dir().ok()).await {
+        Ok(ai) => ai,
+        Err(reason) => {
+            info!("Meeting note for entry {entry_id} refused: {reason:?}");
+            return Ok(MeetingNoteOutcome::Failed {
+                reason,
+                detail: None,
+            });
+        }
+    };
+    let chunks = pack_chunks(&pieces, note_ai::chunk_target(&ai.engine, CHUNK_TARGET_CHARS));
 
     info!(
-        "Generating the meeting note for entry {entry_id} over {} chunks with model '{}'",
+        "Generating the meeting note for entry {entry_id} over {} chunks with {:?} ('{}')",
         chunks.len(),
-        llm.model
+        ai.provider,
+        ai.model
     );
     let notes = entry
         .metadata
         .as_ref()
         .and_then(|metadata| metadata.user_notes.as_deref())
         .unwrap_or("");
-    let result = generate_note_fields(&llm, &chunks, notes, labeled, &cancelled).await;
-
-    let fields = match result {
+    let fields = match generate_note_fields(&ai, &chunks, notes, labeled, &cancelled).await {
         Ok(fields) => fields,
-        Err(NoteGenerationError::Cancelled) => {
-            info!("Meeting note generation for entry {entry_id} was cancelled");
+        Err(error) => {
+            let reason = error.failure();
+            if reason == MeetingNoteFailure::Cancelled {
+                info!("Meeting note generation for entry {entry_id} was cancelled");
+            } else {
+                error!("Meeting note generation for entry {entry_id} failed: {reason:?} {error:?}");
+            }
             return Ok(MeetingNoteOutcome::Failed {
-                reason: MeetingNoteFailure::Cancelled,
-                detail: None,
-            });
-        }
-        Err(NoteGenerationError::Unreachable(detail)) => {
-            error!("Meeting note generation for entry {entry_id} failed: {detail}");
-            return Ok(MeetingNoteOutcome::Failed {
-                reason: MeetingNoteFailure::LlmUnreachable,
-                detail: Some(detail),
-            });
-        }
-        Err(NoteGenerationError::InvalidResponse(detail)) => {
-            error!("Meeting note generation for entry {entry_id} failed: {detail}");
-            return Ok(MeetingNoteOutcome::Failed {
-                reason: MeetingNoteFailure::InvalidResponse,
-                detail: Some(detail),
+                reason,
+                detail: error.detail(),
             });
         }
     };
 
-    let note = MeetingNote::from_fields(fields, llm.model.clone());
+    let note = MeetingNote::from_fields(fields, ai.model.clone(), ai.provider);
     history.save_meeting_note(entry_id, note.clone())?;
     info!(
-        "Meeting note for entry {entry_id} saved ({} decisions, {} action items)",
-        note.decisions.len(),
+        "Meeting note for entry {entry_id} saved ({} sections, {} action items)",
+        note.sections.len(),
         note.action_items.len()
     );
     Ok(MeetingNoteOutcome::Generated { note })
 }
 
+/// Tells the windows the run ended, however it ended.
+struct AnnounceEnd(AppHandle, i64);
+
+impl Drop for AnnounceEnd {
+    fn drop(&mut self) {
+        let _ = self.0.emit(
+            NOTE_RUN_EVENT,
+            NoteRunPayload {
+                entry_id: self.1,
+                running: false,
+            },
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::managers::agent_cli::{
+        AgentCli, CommandSpec, ProcessOutput, ProcessRunner, RunError,
+    };
+    use crate::managers::note_ai::NoteEngine;
+    use crate::settings::PostProcessApiFormat;
     use std::time::{Duration, Instant};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -1068,8 +1101,8 @@ mod tests {
 
     /* ---- the pipeline against a local endpoint ---- */
 
-    fn note_llm(base_url: &str) -> NoteLlm {
-        NoteLlm {
+    fn note_llm(base_url: &str) -> NoteAi {
+        NoteAi::http(NoteLlm {
             provider: PostProcessProvider {
                 id: "custom".to_string(),
                 label: "Custom".to_string(),
@@ -1082,7 +1115,7 @@ mod tests {
             model: "test-model".to_string(),
             api_key: String::new(),
             disable_reasoning: true,
-        }
+        })
     }
 
     /// A canned OpenAI-compatible answer body.
@@ -1158,7 +1191,7 @@ mod tests {
         );
         let base_url = serve_llm_answers(vec![(200, body)], Arc::clone(&seen)).await;
         let llm = note_llm(&base_url);
-        let cancelled = AtomicBool::new(false);
+        let cancelled = Arc::new(AtomicBool::new(false));
 
         let chunks = vec![
             "Vi bestemte at vi lanserer 1. mai. Kari sender rapporten. Hvem sender pressemeldingen?"
@@ -1201,7 +1234,7 @@ mod tests {
         )
         .await;
         let llm = note_llm(&base_url);
-        let cancelled = AtomicBool::new(false);
+        let cancelled = Arc::new(AtomicBool::new(false));
 
         let fields = generate_note_fields(
             &llm,
@@ -1246,7 +1279,7 @@ mod tests {
         )
         .await;
         let llm = note_llm(&base_url);
-        let cancelled = AtomicBool::new(false);
+        let cancelled = Arc::new(AtomicBool::new(false));
         let notes = "Kunden heter Fjord AS; sjekk prislista før fredag";
 
         let fields = generate_note_fields(
@@ -1304,7 +1337,7 @@ mod tests {
             let seen = Arc::new(Mutex::new(Vec::new()));
             let base_url = serve_llm_answers(vec![(200, answer.clone())], Arc::clone(&seen)).await;
             let llm = note_llm(&base_url);
-            let cancelled = AtomicBool::new(false);
+            let cancelled = Arc::new(AtomicBool::new(false));
 
             let fields =
                 generate_note_fields(&llm, &["Møtet.".to_string()], notes, false, &cancelled)
@@ -1360,7 +1393,7 @@ mod tests {
         )
         .await;
         let llm = note_llm(&base_url);
-        let cancelled = AtomicBool::new(false);
+        let cancelled = Arc::new(AtomicBool::new(false));
 
         let fields = generate_note_fields(&llm, &["Møtet.".to_string()], "", false, &cancelled)
             .await
@@ -1387,11 +1420,14 @@ mod tests {
     async fn an_unreachable_endpoint_fails_with_the_detail() {
         // Port 1 on loopback is closed on every test machine.
         let llm = note_llm("http://127.0.0.1:1/v1");
-        let cancelled = AtomicBool::new(false);
+        let cancelled = Arc::new(AtomicBool::new(false));
         let error = generate_note_fields(&llm, &["Møtet.".to_string()], "", false, &cancelled)
             .await
             .expect_err("the closed port fails");
-        assert!(matches!(error, NoteGenerationError::Unreachable(_)));
+        assert!(matches!(
+            error,
+            NoteGenerationError::Engine(note_ai::EngineError::Unreachable(_))
+        ));
     }
 
     #[tokio::test]
@@ -1426,7 +1462,10 @@ mod tests {
         )
         .await
         .expect_err("the run is cancelled");
-        assert_eq!(error, NoteGenerationError::Cancelled);
+        assert_eq!(
+            error,
+            NoteGenerationError::Engine(note_ai::EngineError::Cancelled)
+        );
         assert!(
             started.elapsed() < Duration::from_secs(5),
             "cancel stops the run promptly"
@@ -1474,6 +1513,7 @@ mod tests {
                 meeting_note: None,
                 speaker_names: names,
                 system_audio: None,
+                meeting_note_failure: None,
             }),
         }
     }
@@ -1583,7 +1623,7 @@ mod tests {
         )
         .await;
         let llm = note_llm(&base_url);
-        let cancelled = AtomicBool::new(false);
+        let cancelled = Arc::new(AtomicBool::new(false));
         generate_note_fields(
             &llm,
             &["You: Hei.".to_string(), "Them: Hallo.".to_string()],
@@ -1621,5 +1661,130 @@ mod tests {
         .expect("the run succeeds");
         let requests = read_all(&seen).await;
         assert!(!requests[0].contains("are labels, not names"));
+    }
+
+    /* ---- a CLI agent reads the whole meeting in one call ------------------ */
+
+    struct FakeCli {
+        answer: String,
+        seen: Mutex<Vec<(Vec<String>, String)>>,
+    }
+
+    impl ProcessRunner for FakeCli {
+        fn run(
+            &self,
+            spec: &CommandSpec,
+            stdin: &str,
+            _cancelled: &AtomicBool,
+            _timeout: Duration,
+        ) -> Result<ProcessOutput, RunError> {
+            self.seen
+                .lock()
+                .unwrap()
+                .push((spec.args.clone(), stdin.to_string()));
+            Ok(ProcessOutput {
+                exit_code: Some(0),
+                stdout: serde_json::json!({
+                    "type": "result",
+                    "is_error": false,
+                    "result": self.answer,
+                })
+                .to_string(),
+                stderr: String::new(),
+                answer: None,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cli_agent_writes_the_note_over_the_whole_meeting_in_one_call() {
+        let fake = Arc::new(FakeCli {
+            answer: r#"{"summary":"Møtet handlet om lanseringen.","sections":[{"heading":"Lansering","bullets":["1. mai."]}],"decisions":[],"action_items":[],"open_questions":[]}"#.to_string(),
+            seen: Mutex::new(Vec::new()),
+        });
+        let ai = NoteAi {
+            provider: MeetingNoteProvider::ClaudeCode,
+            model: String::new(),
+            engine: NoteEngine::Cli {
+                cli: AgentCli::ClaudeCode,
+                program: std::path::PathBuf::from("/fake/claude"),
+                path_env: "/usr/bin".to_string(),
+                model: String::new(),
+                runner: fake.clone(),
+            },
+        };
+        // A transcript far over the local chunk size still fits one call.
+        let long: Vec<String> = (0..400)
+            .map(|i| format!("Setning nummer {i} om lanseringen."))
+            .collect();
+        let chunks = pack_chunks(&long, note_ai::chunk_target(&ai.engine, CHUNK_TARGET_CHARS));
+        assert_eq!(chunks.len(), 1);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let fields = generate_note_fields(&ai, &chunks, "", false, &cancelled)
+            .await
+            .expect("the CLI answers");
+        assert_eq!(fields.summary, "Møtet handlet om lanseringen.");
+
+        let seen = fake.seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "one call, no merge");
+        let (args, stdin) = &seen[0];
+        assert!(stdin.contains("Setning nummer 399"), "the transcript rides stdin");
+        assert!(args.iter().all(|arg| !arg.contains("Setning nummer")));
+        let system = &args[args.iter().position(|a| a == "--system-prompt").unwrap() + 1];
+        assert!(system.starts_with(EXTRACT_SYSTEM_PROMPT), "the existing prompt");
+        assert!(system.contains(WHOLE_MEETING_RULE));
+        assert!(args.contains(&"--json-schema".to_string()), "the same JSON shape");
+
+        let note = MeetingNote::from_fields(fields, ai.model.clone(), ai.provider);
+        assert_eq!(note.provider, Some(MeetingNoteProvider::ClaudeCode));
+    }
+
+    #[tokio::test]
+    async fn a_logged_out_cli_fails_with_its_own_reason() {
+        struct LoggedOut;
+        impl ProcessRunner for LoggedOut {
+            fn run(
+                &self,
+                _spec: &CommandSpec,
+                _stdin: &str,
+                _cancelled: &AtomicBool,
+                _timeout: Duration,
+            ) -> Result<ProcessOutput, RunError> {
+                Ok(ProcessOutput {
+                    exit_code: Some(1),
+                    stdout: r#"{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}"#.to_string(),
+                    stderr: String::new(),
+                    answer: None,
+                })
+            }
+        }
+        let ai = NoteAi {
+            provider: MeetingNoteProvider::ClaudeCode,
+            model: String::new(),
+            engine: NoteEngine::Cli {
+                cli: AgentCli::ClaudeCode,
+                program: std::path::PathBuf::from("/fake/claude"),
+                path_env: String::new(),
+                model: String::new(),
+                runner: Arc::new(LoggedOut),
+            },
+        };
+        let error = generate_note_fields(
+            &ai,
+            &["Møtet.".to_string()],
+            "",
+            false,
+            &Arc::new(AtomicBool::new(false)),
+        )
+        .await
+        .expect_err("logged out");
+        assert_eq!(error.failure(), MeetingNoteFailure::NotLoggedIn);
+    }
+
+    #[test]
+    fn a_note_without_a_provider_still_parses() {
+        let old = r#"{"summary":"s","decisions":[],"action_items":[],"open_questions":[],"model":"llama","generated_at":1}"#;
+        let note: MeetingNote = serde_json::from_str(old).expect("an older note parses");
+        assert_eq!(note.provider, None);
     }
 }

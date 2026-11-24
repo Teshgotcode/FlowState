@@ -14,7 +14,7 @@ use tauri::AppHandle;
 use tauri_specta::Event;
 
 use crate::language_detection::{LanguageDecision, LanguageSource};
-use crate::managers::meeting_note::MeetingNote;
+use crate::managers::meeting_note::{MeetingNote, MeetingNoteFailure};
 use crate::managers::transcription::TranscriptSegment;
 
 /// Database migrations for transcription history.
@@ -195,6 +195,11 @@ pub struct HistoryMetadata {
     /// timestamp; the recording itself is kept like any other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system_audio: Option<SystemAudioTrack>,
+    /// Why the last note run for this meeting wrote no note (no AI chosen,
+    /// consent missing, the CLI logged out…), so the window can say so
+    /// beside the transcript. Cleared when a note is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting_note_failure: Option<MeetingNoteFailure>,
 }
 
 /// A meeting's captured system audio: where its recording lives and how many
@@ -216,6 +221,7 @@ impl HistoryMetadata {
             && self.meeting_note.is_none()
             && self.speaker_names.is_none()
             && self.system_audio.is_none()
+            && self.meeting_note_failure.is_none()
     }
 }
 
@@ -247,6 +253,7 @@ fn fresh_metadata(segments: &[TranscriptSegment]) -> Option<HistoryMetadata> {
         duration_secs: None,
         segments: Some(segments.to_vec()),
         system_audio: None,
+        meeting_note_failure: None,
         meeting_note: None,
         speaker_names: None,
         user_notes: None,
@@ -595,6 +602,7 @@ impl HistoryManager {
                 user_notes: None,
                 meeting_app: None,
                 system_audio,
+                meeting_note_failure: None,
             }),
         })?;
 
@@ -984,43 +992,26 @@ impl HistoryManager {
     /// transcription is never touched. The updated entry is announced so the
     /// window that asked for the note gets it.
     pub fn save_meeting_note(&self, id: i64, note: MeetingNote) -> Result<HistoryEntry> {
-        let conn = self.get_connection()?;
-        let existing = conn
-            .query_row(
-                &format!("SELECT {ENTRY_COLUMNS} FROM transcription_history WHERE id = ?1"),
-                params![id],
-                Self::map_history_entry,
-            )
-            .optional()?;
-        let mut metadata = existing
-            .and_then(|entry| entry.metadata)
-            .unwrap_or_default();
-        metadata.meeting_note = Some(note);
-        let metadata_json = serde_json::to_string(&metadata).ok();
-        let updated = conn.execute(
-            "UPDATE transcription_history SET metadata = ?1 WHERE id = ?2",
-            params![metadata_json, id],
-        )?;
-        if updated == 0 {
-            return Err(anyhow!("History entry {} not found", id));
-        }
-
-        let entry = conn.query_row(
-            &format!("SELECT {ENTRY_COLUMNS} FROM transcription_history WHERE id = ?1"),
-            params![id],
-            Self::map_history_entry,
-        )?;
-
+        let entry = self.update_metadata(id, |metadata| {
+            metadata.meeting_note = Some(note);
+            metadata.meeting_note_failure = None;
+        })?;
         debug!("Saved the meeting note on history entry {}", id);
+        self.announce(&entry);
+        Ok(entry)
+    }
 
-        if let Err(e) = (HistoryUpdatePayload::Updated {
-            entry: entry.clone(),
-        })
-        .emit(&self.app_handle)
-        {
-            error!("Failed to emit history-updated event: {}", e);
-        }
-
+    /// Record why the last note run wrote no note (`None` clears it). The
+    /// note itself, if an older one exists, is kept.
+    pub fn save_meeting_note_failure(
+        &self,
+        id: i64,
+        failure: Option<MeetingNoteFailure>,
+    ) -> Result<HistoryEntry> {
+        let entry = self.update_metadata(id, |metadata| {
+            metadata.meeting_note_failure = failure;
+        })?;
+        self.announce(&entry);
         Ok(entry)
     }
 
@@ -1702,6 +1693,7 @@ mod tests {
             user_notes: None,
             meeting_app: None,
             system_audio: None,
+            meeting_note_failure: None,
         };
         let stored = serde_json::to_string(&metadata).expect("store metadata");
 
@@ -1834,9 +1826,11 @@ mod tests {
                 open_questions: vec!["Hvem sender pressemeldingen?".to_string()],
                 model: "llama3.1".to_string(),
                 generated_at: 1_700_000_000,
+                provider: None,
             }),
             speaker_names: None,
             system_audio: None,
+            meeting_note_failure: None,
         };
         let stored = serde_json::to_string(&metadata).expect("store metadata");
         assert_eq!(

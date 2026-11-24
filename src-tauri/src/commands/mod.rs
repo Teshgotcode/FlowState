@@ -2,6 +2,7 @@ pub mod audio;
 pub mod export;
 pub mod history;
 pub mod meeting;
+pub mod meeting_note_ai;
 pub mod models;
 pub mod scratchpad;
 pub mod sync;
@@ -50,6 +51,7 @@ pub fn get_app_settings(app: AppHandle) -> Result<AppSettings, String> {
     // know whether a key is set (the field is a password input), so every
     // set key travels as the masked placeholder.
     settings.post_process_api_keys = settings.post_process_api_keys.masked();
+    settings.meeting_note_api_keys = settings.meeting_note_api_keys.masked();
     Ok(settings)
 }
 
