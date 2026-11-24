@@ -140,7 +140,11 @@ const TryWave: React.FC<{
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      // Back to the calm idle sway, not the last mic level.
+      pill.current?.style.removeProperty("--try-audio");
+    };
   }, [phase]);
 
   return (

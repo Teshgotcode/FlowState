@@ -124,15 +124,16 @@
 }
 
 /* ---------- the live bar pill (TryWave) ---------- */
-/* The real overlay's echo at the drawn screen's bottom edge: it rises while
-   a take listens and dances to the microphone. The bars read --try-audio
-   (published per frame by TryWave); without it they keep a calm idle sway.
-   Above the taskbar on Windows, inside the strip the note leaves. */
+/* The real overlay's echo at the drawn screen's bottom edge: always on the
+   scene, swaying calmly at rest and dancing to the microphone while a take
+   listens. The bars read --try-audio (published per frame by TryWave);
+   without it they keep a calm idle sway. Above the taskbar on Windows,
+   inside the strip the note leaves. */
 .try-wave {
   position: absolute;
   bottom: 2px;
   left: 50%;
-  translate: -50% 6px;
+  translate: -50% 0;
   z-index: 4;
   display: flex;
   align-items: center;
@@ -141,12 +142,12 @@
   padding: 0 7px;
   border-radius: 8px;
   background: rgb(14 22 26 / 0.78);
-  border: 0.5px solid rgb(255 255 255 / 0.35);
+  border: 1px solid rgb(255 255 255 / 0.5);
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
-  opacity: 0;
-  transition:
-    opacity 220ms var(--ease-glide),
-    translate 220ms var(--ease-glide);
+  /* Resting it stays on the scene at a calm sway, the bar's resting echo;
+     a take makes it fully present. */
+  opacity: 0.8;
+  transition: opacity 220ms var(--ease-glide);
   pointer-events: none;
 }
 .try-wave[data-os="win"] {
@@ -154,7 +155,6 @@
 }
 .try-wave[data-listening] {
   opacity: 1;
-  translate: -50% 0;
 }
 .try-wave i {
   display: block;

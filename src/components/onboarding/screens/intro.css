@@ -164,6 +164,14 @@
     opacity: 0;
     transform: scale(0.55);
   }
+  40% {
+    opacity: 1;
+  }
+  /* The glow is the orb's, and leaves with it: holding it here painted a
+     blurry halo behind the settled mark. */
+  to {
+    opacity: 0;
+  }
 }
 @keyframes intro-brand-in {
   from {

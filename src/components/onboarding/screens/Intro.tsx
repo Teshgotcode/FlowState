@@ -204,7 +204,6 @@ export const Intro: React.FC<IntroProps> = ({
               <FlowStateMark
                 width={40}
                 height={40}
-                eyesOnMount
                 className="mb-[3px] text-text"
               />
               <FlowStateLogo width={104} className="mb-[4px] block" />
