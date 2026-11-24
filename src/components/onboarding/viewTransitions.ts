@@ -17,6 +17,8 @@ export const viewTransitions = () => {
       type() !== "linux" &&
       !!(document as WithViewTransitions).startViewTransition &&
       !prefersReducedMotion(),
+    /** One at a time: a nested update inside a running one applies directly. */
+    isActive: () => running !== null,
     skip: () => running?.skipTransition(),
     start: (update: () => void, onDone: () => void) => {
       const doc = document as WithViewTransitions;

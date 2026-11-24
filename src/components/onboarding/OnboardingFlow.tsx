@@ -21,7 +21,7 @@ import { useOsType } from "@/hooks/useOsType";
 import { DownloadStatus } from "./DownloadStatus";
 import { useOnboardingModels } from "./useOnboardingModels";
 import { useModelStore } from "@/stores/modelStore";
-import { moveScreens } from "./screenTransitions";
+import { moveScreens, swapScreen } from "./screenTransitions";
 import { downloadPick } from "./downloadPick";
 import "./screenTransitions.css";
 
@@ -131,11 +131,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   );
   const step = steps.includes(store.step) ? store.step : steps[0];
   const progress = { index: steps.indexOf(step), count: steps.length };
-  // Reaching returnTo ends the detour.
-  const go = (to: OnboardingStep) =>
-    store.set(
-      to === store.returnTo ? { step: to, returnTo: null } : { step: to },
-    );
+  // Reaching returnTo ends the detour. Every step change rides the shared
+  // crossfade (swapScreen); a zoom in flight takes the update directly.
+  const go = (to: OnboardingStep, animated = true) => {
+    const apply = () =>
+      store.set(
+        to === store.returnTo ? { step: to, returnTo: null } : { step: to },
+      );
+    if (animated) swapScreen(apply);
+    else apply();
+  };
   /** Next screen, or back to All set after a detour from its panel. */
   const onward = () => (store.returnTo ? go(store.returnTo) : next());
   const next = () => {
@@ -252,9 +257,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           ready={modelReady}
           download={<DownloadStatus models={models} model={downloaded} />}
           onChangeModel={() => go("model")}
-          onEdit={(to) => store.set({ step: to, returnTo: "done" })}
+          onEdit={(to) =>
+            swapScreen(() => store.set({ step: to, returnTo: "done" }))
+          }
           onBack={() => moveScreens("out", back)}
-          onArrive={() => go("done")}
+          // Try it stays mounted into All set and animates its own swap.
+          onArrive={() => go("done", false)}
           onUnfinish={() => go("try")}
           onDone={finish}
         />

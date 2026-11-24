@@ -55,3 +55,22 @@ export const moveScreens = (kind: ScreenMove, update: () => void) => {
     },
   );
 };
+
+/**
+ * Any other step change: the old screen dips out as the new one rises in,
+ * with the progress dashes named so they read as one continuous strip while
+ * everything around them changes. A zoom (moveScreens) already in flight
+ * owns the window: apply directly instead of starting a second transition.
+ */
+export const swapScreen = (update: () => void) => {
+  if (!moves.canMove() || moves.isActive()) {
+    update();
+    return;
+  }
+  moves.skip();
+  const html = document.documentElement;
+  html.dataset.sstep = "";
+  moves.start(update, () => {
+    delete html.dataset.sstep;
+  });
+};

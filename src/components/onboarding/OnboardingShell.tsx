@@ -50,7 +50,7 @@ export const OnboardingShell: React.FC<OnboardingShellProps> = ({
         <div className="relative flex items-center justify-between ps-[28px] pe-[20px]">
           {progress ? (
             <div
-              className="flex gap-[6px]"
+              className="onb-progress flex gap-[6px]"
               role="img"
               aria-label={t("onboarding.shell.progress", {
                 step: progress.index + 1,

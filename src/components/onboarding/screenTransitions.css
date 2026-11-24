@@ -91,6 +91,42 @@ html[data-sflow="in"] .try-glove .animate-wave {
   animation-play-state: paused;
 }
 
+/* ---------- generic step swaps (screenTransitions.ts swapScreen) ----------
+   Names exist only while html has data-sstep. The progress strip keeps its
+   name, so it holds the frame while the screen and footer crossfade. */
+html[data-sstep] .onb-progress {
+  view-transition-name: sf-progress;
+}
+html[data-sstep] [data-onboarding] h1 {
+  view-transition-name: sf-title;
+}
+html[data-sstep]::view-transition-group(*) {
+  animation-duration: 0.42s;
+  animation-timing-function: var(--ease-glide);
+}
+/* The old screen leaves quickly; the new one rises in just behind it. */
+html[data-sstep]::view-transition-old(root) {
+  animation: sf-fade-out 0.18s ease both;
+}
+html[data-sstep]::view-transition-new(root) {
+  animation: sf-step-in 0.34s var(--ease-glide) 0.06s both;
+}
+/* Titles swap at natural size, centred like the sflow pair. */
+html[data-sstep]::view-transition-old(sf-title),
+html[data-sstep]::view-transition-new(sf-title) {
+  width: auto;
+  height: auto;
+  left: 50%;
+  translate: -50% 0;
+}
+
+@keyframes sf-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
 @keyframes sf-fade-out {
   to {
     opacity: 0;
