@@ -123,6 +123,75 @@
   bottom: 44px;
 }
 
+/* ---------- the live bar pill (TryWave) ---------- */
+/* The real overlay's echo at the drawn screen's bottom edge: it rises while
+   a take listens and dances to the microphone. The bars read --try-audio
+   (published per frame by TryWave); without it they keep a calm idle sway.
+   Above the taskbar on Windows, inside the strip the note leaves. */
+.try-wave {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  translate: -50% 6px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: rgb(14 22 26 / 0.78);
+  border: 0.5px solid rgb(255 255 255 / 0.35);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  opacity: 0;
+  transition:
+    opacity 220ms var(--ease-glide),
+    translate 220ms var(--ease-glide);
+  pointer-events: none;
+}
+.try-wave[data-os="win"] {
+  bottom: 28px;
+}
+.try-wave[data-listening] {
+  opacity: 1;
+  translate: -50% 0;
+}
+.try-wave i {
+  display: block;
+  width: 2px;
+  border-radius: 1px;
+  background: rgb(255 255 255 / 0.92);
+  transform-origin: center;
+  animation: try-wave-dance 1s ease-in-out var(--try-delay, 0s) infinite;
+}
+/* Rest heights, tallest in the middle, the brand glyph again. */
+.try-wave i:nth-child(1),
+.try-wave i:nth-child(5) {
+  height: 5px;
+}
+.try-wave i:nth-child(2),
+.try-wave i:nth-child(4) {
+  height: 7px;
+}
+.try-wave i:nth-child(3) {
+  height: 9px;
+  background: var(--flow-ember);
+}
+@keyframes try-wave-dance {
+  0%,
+  100% {
+    transform: scaleY(calc(0.55 + 0.45 * var(--try-audio, 0.15)));
+  }
+  50% {
+    transform: scaleY(calc(1.1 + 0.9 * var(--try-audio, 0.15)));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .try-wave i {
+    animation: none !important;
+  }
+}
+
 /* The glove: a high five on click. */
 .try-glove {
   position: relative;

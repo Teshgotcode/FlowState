@@ -1,11 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { listen } from "@tauri-apps/api/event";
 import {
   keycapLabel,
   type OSType,
   spaceDoesNotClick,
 } from "@/lib/utils/keyboard";
 import { prefersReducedMotion } from "@/lib/utils/motion";
+import { levelFromBuckets, smoothLevel } from "@/overlay/pillGeometry";
 import { Button } from "../../ui/Button";
 import { TextLink } from "../../ui/TextLink";
 import { CapturedKeys, captureHintKey, Keycaps } from "../../shared/Keycaps";
@@ -97,6 +99,70 @@ const EasedSize: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       <div ref={inner} className="try-eased-inner">
         {children}
       </div>
+    </div>
+  );
+};
+
+/**
+ * The real overlay's echo, drawn inside the mock screen: while a take
+ * listens, a small bar pill rises at the screen's bottom edge and dances to
+ * the microphone, fed by the same mic-level event the overlay waveform
+ * uses. Without a backend (the preview harness) it keeps a calm idle dance.
+ */
+const TryWave: React.FC<{
+  phase: "idle" | "listening" | "typing";
+  os: OSType;
+}> = ({ phase, os }) => {
+  const pill = useRef<HTMLDivElement>(null);
+  const target = useRef(0);
+  const smooth = useRef(0);
+
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    listen<number[]>("mic-level", (event) => {
+      target.current = levelFromBuckets(event.payload ?? []);
+    })
+      .then((unlisten) => {
+        off = unlisten;
+      })
+      .catch(() => {});
+    return () => off?.();
+  }, []);
+
+  // One rAF loop while listening: smooth the level and publish it as a CSS
+  // var, so the bars move without a re-render per frame.
+  useEffect(() => {
+    if (phase !== "listening") return;
+    let raf = 0;
+    const loop = () => {
+      smooth.current = smoothLevel(smooth.current, target.current);
+      pill.current?.style.setProperty("--try-audio", smooth.current.toFixed(3));
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [phase]);
+
+  return (
+    <div
+      ref={pill}
+      className="try-wave"
+      data-os={os}
+      data-listening={phase === "listening" || undefined}
+      aria-hidden="true"
+    >
+      {[0, 1, 2, 3, 4].map((i) => (
+        <i
+          key={i}
+          style={
+            {
+              // Phase-offset delays, the overlay waveform's trick: the
+              // first half leads, the second half follows.
+              "--try-delay": `${0.1 * (i < 3 ? i : i - 5)}s`,
+            } as React.CSSProperties
+          }
+        />
+      ))}
     </div>
   );
 };
@@ -585,6 +651,7 @@ export const TryIt: React.FC<TryItProps> = ({
             trayRef={tray}
             caught={caught}
           />
+          <TryWave phase={e.phase} os={os} />
           <div
             className="try-notes"
             // A click anywhere in the window puts the cursor in the note.
