@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 interface OnboardingShellProps {
   /** Where this screen is in the flow; no dashes on a standalone screen. */
   progress?: { index: number; count: number };
+  /** Behind the card, full-window: Intro's aurora. */
+  backdrop?: React.ReactNode;
   /** Top right: Welcome's menu language. */
   pill?: React.ReactNode;
   children: React.ReactNode;
@@ -19,6 +21,7 @@ interface OnboardingShellProps {
 /** Frame for every onboarding screen: progress dashes, screen, footer. */
 export const OnboardingShell: React.FC<OnboardingShellProps> = ({
   progress,
+  backdrop,
   pill,
   children,
   left,
@@ -33,6 +36,14 @@ export const OnboardingShell: React.FC<OnboardingShellProps> = ({
       data-onboarding=""
       className="h-screen w-full flex overflow-hidden bg-background select-none cursor-default"
     >
+      {backdrop && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
+          {backdrop}
+        </div>
+      )}
       {/* Disabled buttons go neutral so the only pink one is the next step.
           The column is capped so a long row truncates instead of widening. */}
       <div className="relative m-auto grid h-[600px] w-[720px] shrink-0 grid-cols-[minmax(0,1fr)] grid-rows-[48px_1fr_76px] font-ui text-body leading-[1.6] text-text antialiased [&_button:disabled]:border-line [&_button:disabled]:bg-wash [&_button:disabled]:text-ink-3 [&_button:disabled]:opacity-100">
