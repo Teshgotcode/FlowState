@@ -1707,7 +1707,7 @@
     "myThoughtsPlaceholder": "Type what you think as the meeting runs. Only you see it.",
     "notesSaved": "Saved",
     "notesFailed": "Couldn't save the notes.",
-    "noNote": "No summary yet. It is written locally from the transcript.",
+    "noNote": "No summary yet. Use the button below to write one from the transcript.",
     "makeNote": "Write a summary",
     "noteFailed": "Couldn't write the summary.",
     "noteDecisions": "Decisions",

@@ -1707,7 +1707,7 @@
     "myThoughtsPlaceholder": "Skriv det du tenker mens møtet går. Bare du ser det.",
     "notesSaved": "Lagret",
     "notesFailed": "Kunne ikke lagre notatene.",
-    "noNote": "Ingen oppsummering ennå. Den skrives lokalt fra transkripten.",
+    "noNote": "Ingen oppsummering ennå. Bruk knappen under for å lage en fra transkriptet.",
     "makeNote": "Lag oppsummering",
     "noteFailed": "Kunne ikke lage oppsummeringen.",
     "noteDecisions": "Beslutninger",

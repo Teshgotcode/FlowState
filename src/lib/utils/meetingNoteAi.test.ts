@@ -5,6 +5,7 @@ import {
   isCloudProvider,
   needsConsent,
   noteMadeWithKeys,
+  NOTE_FAILURE_MESSAGE_KEYS,
   providerLabelKey,
 } from "./meetingNoteAi";
 
@@ -41,6 +42,16 @@ assert.deepEqual(noteMadeWithKeys("idun", "glm-4.7"), {
 assert.equal(
   providerLabelKey("local"),
   "settings.meetingNoteAi.provider.local",
+);
+
+// Every failure reason has copy, so no banner ever renders a raw reason.
+for (const [reason, key] of Object.entries(NOTE_FAILURE_MESSAGE_KEYS)) {
+  assert.ok(key.startsWith("settings.history.meetingNote."), reason);
+  assert.ok(!key.includes("undefined"), reason);
+}
+assert.equal(
+  NOTE_FAILURE_MESSAGE_KEYS.no_provider,
+  "settings.history.meetingNote.failedNoProvider",
 );
 
 console.log("meetingNoteAi tests passed");

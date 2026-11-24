@@ -1,14 +1,23 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { Sparkles } from "lucide-react";
-import { commands, type HistoryEntry, type MeetingNote, type MeetingNoteProvider } from "@/bindings";
+import { FileWarning, Sparkles } from "lucide-react";
+import { emit, listen } from "@tauri-apps/api/event";
+import {
+  commands,
+  type HistoryEntry,
+  type MeetingNote,
+  type MeetingNoteFailure,
+  type MeetingNoteProvider,
+} from "@/bindings";
+import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { NoteConsentDialog } from "@/components/meeting/NoteConsentDialog";
 import { useSettings } from "@/hooks/useSettings";
 import {
   needsConsent,
   noteMadeWithKeys,
+  NOTE_FAILURE_MESSAGE_KEYS,
   providerLabelKey,
 } from "@/lib/utils/meetingNoteAi";
 
@@ -16,6 +25,12 @@ interface MeetingOverviewProps {
   entry: HistoryEntry;
   /** Called after a note was generated, so the list can reload the entry. */
   onGenerated: () => void;
+}
+
+/** The payload of the backend's note-run event. */
+interface NoteRunPayload {
+  entry_id: number;
+  running: boolean;
 }
 
 /**
@@ -32,21 +47,68 @@ export const MeetingOverview: React.FC<MeetingOverviewProps> = ({
   const { t } = useTranslation();
   const { settings } = useSettings();
   const [generating, setGenerating] = useState(false);
+  const [autoRunning, setAutoRunning] = useState(false);
   const [pendingConsent, setPendingConsent] =
     useState<MeetingNoteProvider | null>(null);
-  const note = entry.metadata?.meeting_note ?? null;
 
-  const generate = async () => {
-    if (generating) return;
+  const note = entry.metadata?.meeting_note ?? null;
+  const storedFailure = entry.metadata?.meeting_note_failure ?? null;
+  const provider = settings?.meeting_note_provider ?? "none";
+  const providerLabel = t(providerLabelKey(provider));
+  const busy = generating || autoRunning;
+
+  // The note is also written in the background (after the meeting's
+  // transcription finishes), so follow the backend's run for this entry.
+  useEffect(() => {
+    let cancelled = false;
+    void commands
+      .isMeetingNoteRunning(entry.id)
+      .then((running) => {
+        if (!cancelled) setAutoRunning(running);
+      })
+      .catch(() => {});
+    const unlisten = listen<NoteRunPayload>("meeting-note-run", (event) => {
+      if (event.payload.entry_id === entry.id) {
+        setAutoRunning(event.payload.running);
+      }
+    });
+    return () => {
+      cancelled = true;
+      unlisten.then((fn) => fn());
+    };
+  }, [entry.id]);
+
+  const showFailure = (reason: MeetingNoteFailure, detail: string | null) => {
+    if (detail) {
+      // The detail is for the log, never for the user: it can quote the
+      // endpoint's raw error text.
+      console.warn("Meeting note generation failed:", detail);
+    }
+    if (reason === "cancelled" || reason === "already_generating") {
+      // A cancel is the user's own doing; a second run only happens when
+      // another window started one. The banner stays out of it.
+      return;
+    }
+    // The banner on the entry says why there is no note; a toast would say
+    // the same thing twice.
+    if (storedFailure === reason) return;
+    toast(t(NOTE_FAILURE_MESSAGE_KEYS[reason], { provider: providerLabel }));
+  };
+
+  const runGenerate = async () => {
     setGenerating(true);
     try {
       const result = await commands.generateMeetingNote(entry.id);
-      if (result.status !== "ok" || result.data.outcome !== "generated") {
-        toast.error(t("notetaker.noteFailed"));
+      if (result.status !== "ok") return;
+      if (result.data.outcome === "generated") {
+        onGenerated();
         return;
       }
-      onGenerated();
-    } catch {
+      // A failed run records its reason on the entry; the history update
+      // brings it here for the banner.
+      showFailure(result.data.reason, result.data.detail);
+    } catch (error) {
+      console.error("Failed to generate the meeting note:", error);
       toast.error(t("notetaker.noteFailed"));
     } finally {
       setGenerating(false);
@@ -54,12 +116,12 @@ export const MeetingOverview: React.FC<MeetingOverviewProps> = ({
   };
 
   const handleGenerate = () => {
-    const provider = settings?.meeting_note_provider ?? "none";
+    if (busy) return;
     if (needsConsent(settings, provider)) {
       setPendingConsent(provider);
       return;
     }
-    void generate();
+    void runGenerate();
   };
 
   const agreeConsent = async () => {
@@ -67,24 +129,68 @@ export const MeetingOverview: React.FC<MeetingOverviewProps> = ({
     setPendingConsent(null);
     if (!chosen) return;
     await commands.grantMeetingNoteConsent(chosen);
-    await generate();
+    await runGenerate();
+  };
+
+  const openProviderSetting = () => {
+    void emit("navigate-section", "general");
   };
 
   if (!note) {
+    // Why there is no note yet: a recorded failure, or nothing chosen at
+    // all. Without either, the plain offer to write one.
+    const bannerFailure: MeetingNoteFailure | null =
+      storedFailure ?? (provider === "none" ? "no_provider" : null);
     return (
       <div className="mt-[8px]">
-        <p className="text-[12.5px] leading-[21px] text-ink-3">
-          {t("notetaker.noNote")}
-        </p>
-        <button
-          type="button"
-          onClick={handleGenerate}
-          disabled={generating}
-          className="mt-[10px] flex h-[30px] cursor-pointer items-center gap-[6px] rounded-[7px] border border-line bg-surface px-[10px] text-[12.5px] font-[550] text-text transition-colors hover:bg-wash disabled:cursor-default disabled:opacity-50"
-        >
-          {generating ? <Spinner /> : <Sparkles size={13} />}
-          {t("notetaker.makeNote")}
-        </button>
+        {busy ? (
+          <p className="flex items-center gap-[6px] text-[12.5px] text-ink-3">
+            <Spinner />
+            {t("settings.history.meetingNote.generating")}
+          </p>
+        ) : bannerFailure ? (
+          <div className="space-y-2 rounded-lg border border-line-strong bg-surface p-3">
+            <p className="flex items-center gap-1.5 text-[12.5px] font-[550] text-text">
+              <FileWarning
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
+              {t("settings.history.meetingNote.bannerTitle")}
+            </p>
+            <p className="text-[12.5px] leading-[19px] text-ink-2">
+              {t(NOTE_FAILURE_MESSAGE_KEYS[bannerFailure], {
+                provider: providerLabel,
+              })}
+            </p>
+            <div className="flex items-center gap-2">
+              <Button variant="primary" size="sm" onClick={handleGenerate}>
+                {t("settings.history.meetingNote.retry")}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={openProviderSetting}
+              >
+                {t("settings.history.meetingNote.openSetting")}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="text-[12.5px] leading-[21px] text-ink-3">
+              {t("notetaker.noNote")}
+            </p>
+            <button
+              type="button"
+              onClick={handleGenerate}
+              disabled={generating}
+              className="mt-[10px] flex h-[30px] cursor-pointer items-center gap-[6px] rounded-[7px] border border-line bg-surface px-[10px] text-[12.5px] font-[550] text-text transition-colors hover:bg-wash disabled:cursor-default disabled:opacity-50"
+            >
+              {generating ? <Spinner /> : <Sparkles size={13} />}
+              {t("notetaker.makeNote")}
+            </button>
+          </>
+        )}
         {pendingConsent && (
           <NoteConsentDialog
             provider={pendingConsent}

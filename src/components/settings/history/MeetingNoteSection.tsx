@@ -17,30 +17,11 @@ import { NoteConsentDialog } from "../../meeting/NoteConsentDialog";
 import {
   needsConsent,
   noteMadeWithKeys,
+  NOTE_FAILURE_MESSAGE_KEYS,
   providerLabelKey,
 } from "@/lib/utils/meetingNoteAi";
 import { MeetingAskPanel } from "./MeetingAskPanel";
 import { useSettings } from "../../../hooks/useSettings";
-
-/** The message each failure reason shows. The banner under a meeting without
- * a note reuses the same copy. */
-const FAILURE_MESSAGE_KEYS: Record<MeetingNoteFailure, string> = {
-  not_a_meeting: "settings.history.meetingNote.failedNotMeeting",
-  no_transcript: "settings.history.meetingNote.failedNoTranscript",
-  no_provider: "settings.history.meetingNote.failedNoProvider",
-  no_model: "settings.history.meetingNote.failedNoModel",
-  no_local_llm: "settings.history.meetingNote.failedNoLocalLlm",
-  already_generating: "settings.history.meetingNote.failed",
-  llm_unreachable: "settings.history.meetingNote.failedUnreachable",
-  invalid_response: "settings.history.meetingNote.failedInvalidResponse",
-  cancelled: "settings.history.meetingNote.cancelled",
-  consent_required: "settings.history.meetingNote.failedConsent",
-  not_installed: "settings.history.meetingNote.failedNotInstalled",
-  not_logged_in: "settings.history.meetingNote.failedNotLoggedIn",
-  rate_limited: "settings.history.meetingNote.failedRateLimited",
-  timed_out: "settings.history.meetingNote.failedTimedOut",
-  no_api_key: "settings.history.meetingNote.failedNoApiKey",
-};
 
 interface MeetingNoteSectionProps {
   entry: HistoryEntry;
@@ -123,7 +104,7 @@ export const MeetingNoteSection: React.FC<MeetingNoteSectionProps> = ({
     // the same thing twice.
     if (noteFailure === reason) return;
     toast(
-      t(FAILURE_MESSAGE_KEYS[reason], {
+      t(NOTE_FAILURE_MESSAGE_KEYS[reason], {
         provider: providerLabel,
       }),
     );
@@ -316,7 +297,7 @@ export const MeetingNoteSection: React.FC<MeetingNoteSectionProps> = ({
                 {t("settings.history.meetingNote.bannerTitle")}
               </p>
               <p className="text-sm text-ink-2">
-                {t(FAILURE_MESSAGE_KEYS[noteFailure], {
+                {t(NOTE_FAILURE_MESSAGE_KEYS[noteFailure], {
                   provider: providerLabel,
                 })}
               </p>
