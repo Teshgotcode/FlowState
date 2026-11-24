@@ -229,9 +229,14 @@ mod tests {
         prompts.push(edited.clone());
         assert!(english_builtin_prompts(&mut prompts));
         for stored in &prompts[..LEGACY_ENGLISH.len()] {
-            assert!(stored.prompt.contains("quotation marks around clear direct speech"));
+            assert!(stored
+                .prompt
+                .contains("quotation marks around clear direct speech"));
         }
         assert_eq!(prompts.last().unwrap().prompt, edited.prompt);
-        assert!(!english_builtin_prompts(&mut prompts), "a second pass changes nothing");
+        assert!(
+            !english_builtin_prompts(&mut prompts),
+            "a second pass changes nothing"
+        );
     }
 }

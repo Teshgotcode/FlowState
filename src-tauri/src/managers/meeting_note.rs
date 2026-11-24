@@ -847,7 +847,10 @@ async fn run_for_entry(app: &AppHandle, entry_id: i64) -> Result<MeetingNoteOutc
             });
         }
     };
-    let chunks = pack_chunks(&pieces, note_ai::chunk_target(&ai.engine, CHUNK_TARGET_CHARS));
+    let chunks = pack_chunks(
+        &pieces,
+        note_ai::chunk_target(&ai.engine, CHUNK_TARGET_CHARS),
+    );
 
     info!(
         "Generating the meeting note for entry {entry_id} over {} chunks with {:?} ('{}')",
@@ -1728,12 +1731,21 @@ mod tests {
         let seen = fake.seen.lock().unwrap();
         assert_eq!(seen.len(), 1, "one call, no merge");
         let (args, stdin) = &seen[0];
-        assert!(stdin.contains("Setning nummer 399"), "the transcript rides stdin");
+        assert!(
+            stdin.contains("Setning nummer 399"),
+            "the transcript rides stdin"
+        );
         assert!(args.iter().all(|arg| !arg.contains("Setning nummer")));
         let system = &args[args.iter().position(|a| a == "--system-prompt").unwrap() + 1];
-        assert!(system.starts_with(EXTRACT_SYSTEM_PROMPT), "the existing prompt");
+        assert!(
+            system.starts_with(EXTRACT_SYSTEM_PROMPT),
+            "the existing prompt"
+        );
         assert!(system.contains(WHOLE_MEETING_RULE));
-        assert!(args.contains(&"--json-schema".to_string()), "the same JSON shape");
+        assert!(
+            args.contains(&"--json-schema".to_string()),
+            "the same JSON shape"
+        );
 
         let note = MeetingNote::from_fields(fields, ai.model.clone(), ai.provider);
         assert_eq!(note.provider, Some(MeetingNoteProvider::ClaudeCode));

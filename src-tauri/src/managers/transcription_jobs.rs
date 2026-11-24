@@ -326,12 +326,11 @@ impl TranscriptionJobManager {
         // without the model (or a run that failed) is a skip, not an error:
         // the transcript stands exactly as it was, without speakers.
         let is_meeting = entry.source == Some(crate::managers::history::HistorySource::Meeting);
-        let speaker_turns =
-            if is_meeting {
-                crate::managers::diarize::diarize_meeting(&self.app, &samples)
-            } else {
-                None
-            };
+        let speaker_turns = if is_meeting {
+            crate::managers::diarize::diarize_meeting(&self.app, &samples)
+        } else {
+            None
+        };
         // A meeting with a system track keeps the mic's loudness envelope
         // (10 ms blocks, not the audio) for the echo check after both tracks
         // are transcribed: the samples are moved into the transcriber below.
@@ -438,8 +437,7 @@ impl TranscriptionJobManager {
                 Ok(new_name) => info!("Meeting {} recorded to {new_name}", entry.id),
                 Err(e) => warn!("Meeting {}'s recording was left as WAV: {e}", entry.id),
             }
-            if let Ok(Some(current)) =
-                tauri::async_runtime::block_on(hm.get_entry_by_id(entry.id))
+            if let Ok(Some(current)) = tauri::async_runtime::block_on(hm.get_entry_by_id(entry.id))
             {
                 match crate::managers::meeting_refine::refine_meeting_transcript(
                     &self.app,
@@ -628,7 +626,9 @@ fn merge_transcripts(
             .collect::<Vec<_>>()
             .join(" ")
     } else {
-        format!("{} {}", mic_text.trim(), system_text.trim()).trim().to_string()
+        format!("{} {}", mic_text.trim(), system_text.trim())
+            .trim()
+            .to_string()
     };
     (text, merged)
 }

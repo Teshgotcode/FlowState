@@ -71,7 +71,11 @@ pub trait DiscoveryEnv {
 
 /// The directories a CLI is looked for in, in order: the installers' own
 /// homes first, then Homebrew and the classic prefix, then npm's global bin.
-pub fn candidate_dirs(cli: AgentCli, home: Option<&Path>, npm_prefix: Option<&Path>) -> Vec<PathBuf> {
+pub fn candidate_dirs(
+    cli: AgentCli,
+    home: Option<&Path>,
+    npm_prefix: Option<&Path>,
+) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = home {
         dirs.push(home.join(".local/bin"));
@@ -188,7 +192,9 @@ fn run_quick(command: &mut Command, timeout: Duration) -> Option<String> {
                 child.stdout.take()?.read_to_string(&mut out).ok()?;
                 return status.success().then_some(out);
             }
-            Ok(None) if started.elapsed() < timeout => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) if started.elapsed() < timeout => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -247,7 +253,10 @@ pub fn build_child_path(
     for dir in candidates {
         push(dir.to_string_lossy().to_string());
     }
-    for entry in own_path.unwrap_or("/usr/bin:/bin:/usr/sbin:/sbin").split(':') {
+    for entry in own_path
+        .unwrap_or("/usr/bin:/bin:/usr/sbin:/sbin")
+        .split(':')
+    {
         push(entry.to_string());
     }
     entries.join(":")
@@ -428,8 +437,14 @@ impl ProcessRunner for SystemRunner {
             let _ = child_stdin.write_all(input.as_bytes());
             // Dropping closes stdin, which tells the CLI the prompt is done.
         });
-        let mut out = child.stdout.take().ok_or(RunError::Io("no stdout".into()))?;
-        let mut err = child.stderr.take().ok_or(RunError::Io("no stderr".into()))?;
+        let mut out = child
+            .stdout
+            .take()
+            .ok_or(RunError::Io("no stdout".into()))?;
+        let mut err = child
+            .stderr
+            .take()
+            .ok_or(RunError::Io("no stderr".into()))?;
         let out_reader = std::thread::spawn(move || {
             let mut buffer = Vec::new();
             let _ = out.read_to_end(&mut buffer);
@@ -547,7 +562,10 @@ pub fn parse_claude_output(output: &ProcessOutput) -> Result<String, CliError> {
         return Err(classify_failure(&output.stderr, output.exit_code));
     };
     let result = value.get("result").and_then(|r| r.as_str()).unwrap_or("");
-    let is_error = value.get("is_error").and_then(|e| e.as_bool()).unwrap_or(false);
+    let is_error = value
+        .get("is_error")
+        .and_then(|e| e.as_bool())
+        .unwrap_or(false);
     if is_error {
         let status = value.get("api_error_status").and_then(|s| s.as_i64());
         if status == Some(401) || mentions_login_problem(result) {
@@ -565,7 +583,9 @@ pub fn parse_claude_output(output: &ProcessOutput) -> Result<String, CliError> {
         return Ok(structured.to_string());
     }
     if result.trim().is_empty() {
-        return Err(CliError::Failed("Claude Code returned no answer".to_string()));
+        return Err(CliError::Failed(
+            "Claude Code returned no answer".to_string(),
+        ));
     }
     Ok(result.to_string())
 }
@@ -689,10 +709,7 @@ fn make_work_dir() -> std::io::Result<PathBuf> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!(
-        "flowstate-note-{}-{nanos}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("flowstate-note-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -812,7 +829,10 @@ mod tests {
             &env(&["/opt/homebrew/bin/claude", "/Users/u/.local/bin/claude"]),
         );
         assert_eq!(found, Some(PathBuf::from("/Users/u/.local/bin/claude")));
-        let found = discover(AgentCli::ClaudeCode, &env(&["/Users/u/.claude/local/claude"]));
+        let found = discover(
+            AgentCli::ClaudeCode,
+            &env(&["/Users/u/.claude/local/claude"]),
+        );
         assert_eq!(found, Some(PathBuf::from("/Users/u/.claude/local/claude")));
         let found = discover(AgentCli::Codex, &env(&["/opt/homebrew/bin/codex"]));
         assert_eq!(found, Some(PathBuf::from("/opt/homebrew/bin/codex")));
@@ -860,8 +880,13 @@ mod tests {
     #[test]
     fn claude_runs_headless_without_tools_and_takes_the_model_only_when_set() {
         let schema = serde_json::json!({"type": "object"});
-        let (args, answer, schema_file) =
-            build_args(AgentCli::ClaudeCode, "SYS", Some(&schema), "", Path::new("/tmp/w"));
+        let (args, answer, schema_file) = build_args(
+            AgentCli::ClaudeCode,
+            "SYS",
+            Some(&schema),
+            "",
+            Path::new("/tmp/w"),
+        );
         assert!(answer.is_none() && schema_file.is_none());
         let joined = args.join(" ");
         for flag in [
@@ -876,11 +901,20 @@ mod tests {
         }
         let tools = args.iter().position(|a| a == "--tools").expect("--tools");
         assert_eq!(args[tools + 1], "", "no tools at all");
-        let at = args.iter().position(|a| a == "--json-schema").expect("schema");
+        let at = args
+            .iter()
+            .position(|a| a == "--json-schema")
+            .expect("schema");
         assert_eq!(args[at + 1], schema.to_string());
         assert!(!args.contains(&"--model".to_string()), "CLI default model");
 
-        let (args, _, _) = build_args(AgentCli::ClaudeCode, "SYS", None, " sonnet ", Path::new("/w"));
+        let (args, _, _) = build_args(
+            AgentCli::ClaudeCode,
+            "SYS",
+            None,
+            " sonnet ",
+            Path::new("/w"),
+        );
         let at = args.iter().position(|a| a == "--model").expect("model");
         assert_eq!(args[at + 1], "sonnet");
         assert!(!args.contains(&"--json-schema".to_string()));
@@ -889,8 +923,13 @@ mod tests {
     #[test]
     fn codex_runs_read_only_outside_git_and_reads_the_prompt_from_stdin() {
         let schema = serde_json::json!({"type": "object"});
-        let (args, answer, schema_file) =
-            build_args(AgentCli::Codex, "SYS", Some(&schema), "gpt-5", Path::new("/tmp/w"));
+        let (args, answer, schema_file) = build_args(
+            AgentCli::Codex,
+            "SYS",
+            Some(&schema),
+            "gpt-5",
+            Path::new("/tmp/w"),
+        );
         assert_eq!(args[0], "exec");
         let joined = args.join(" ");
         for flag in [
@@ -941,7 +980,10 @@ mod tests {
         );
 
         let text_only = r#"{"type":"result","is_error":false,"result":"{\"summary\":\"t\"}"}"#;
-        assert_eq!(parse_claude_output(&out(0, text_only, "", None)).unwrap(), "{\"summary\":\"t\"}");
+        assert_eq!(
+            parse_claude_output(&out(0, text_only, "", None)).unwrap(),
+            "{\"summary\":\"t\"}"
+        );
 
         let logged_out = r#"{"type":"result","is_error":true,"api_error_status":null,"result":"Not logged in · Please run /login"}"#;
         assert_eq!(
@@ -965,7 +1007,10 @@ mod tests {
         assert_eq!(parse_codex_output(&ok).unwrap(), "{\"summary\":\"s\"}");
 
         let stdout_only = out(0, "{\"summary\":\"x\"}", "", None);
-        assert_eq!(parse_codex_output(&stdout_only).unwrap(), "{\"summary\":\"x\"}");
+        assert_eq!(
+            parse_codex_output(&stdout_only).unwrap(),
+            "{\"summary\":\"x\"}"
+        );
 
         let unauthorized = out(
             1,
@@ -973,13 +1018,22 @@ mod tests {
             "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication",
             None,
         );
-        assert_eq!(parse_codex_output(&unauthorized), Err(CliError::NotLoggedIn));
+        assert_eq!(
+            parse_codex_output(&unauthorized),
+            Err(CliError::NotLoggedIn)
+        );
 
         let limited = out(1, "", "ERROR: You've hit your usage limit.", None);
-        assert!(matches!(parse_codex_output(&limited), Err(CliError::RateLimited(_))));
+        assert!(matches!(
+            parse_codex_output(&limited),
+            Err(CliError::RateLimited(_))
+        ));
 
         let other = out(2, "", "something else", None);
-        assert!(matches!(parse_codex_output(&other), Err(CliError::Failed(_))));
+        assert!(matches!(
+            parse_codex_output(&other),
+            Err(CliError::Failed(_))
+        ));
     }
 
     #[test]
@@ -995,15 +1049,24 @@ mod tests {
     #[test]
     fn login_status_reads_both_clis() {
         assert_eq!(
-            parse_login_status(AgentCli::ClaudeCode, &out(0, r#"{"loggedIn":true}"#, "", None)),
+            parse_login_status(
+                AgentCli::ClaudeCode,
+                &out(0, r#"{"loggedIn":true}"#, "", None)
+            ),
             Some(true)
         );
         assert_eq!(
-            parse_login_status(AgentCli::ClaudeCode, &out(1, r#"{"loggedIn":false}"#, "", None)),
+            parse_login_status(
+                AgentCli::ClaudeCode,
+                &out(1, r#"{"loggedIn":false}"#, "", None)
+            ),
             Some(false)
         );
         assert_eq!(
-            parse_login_status(AgentCli::Codex, &out(0, "Logged in using ChatGPT", "", None)),
+            parse_login_status(
+                AgentCli::Codex,
+                &out(0, "Logged in using ChatGPT", "", None)
+            ),
             Some(true)
         );
         assert_eq!(
@@ -1026,7 +1089,10 @@ mod tests {
             _cancelled: &AtomicBool,
             _timeout: Duration,
         ) -> Result<ProcessOutput, RunError> {
-            self.seen.lock().unwrap().push((spec.clone(), stdin.to_string()));
+            self.seen
+                .lock()
+                .unwrap()
+                .push((spec.clone(), stdin.to_string()));
             self.result.clone()
         }
     }
@@ -1055,7 +1121,12 @@ mod tests {
         let seen = runner.seen.lock().unwrap();
         let (spec, stdin) = &seen[0];
         assert!(stdin.contains("TRANSCRIPT"));
-        assert!(spec.cwd.file_name().unwrap().to_string_lossy().starts_with("flowstate-note-"));
+        assert!(spec
+            .cwd
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("flowstate-note-"));
         assert!(!spec.cwd.exists(), "the work dir is gone after the call");
     }
 
@@ -1097,7 +1168,12 @@ mod tests {
             answer_file: None,
         };
         let output = SystemRunner
-            .run(&spec, "hei", &AtomicBool::new(false), Duration::from_secs(10))
+            .run(
+                &spec,
+                "hei",
+                &AtomicBool::new(false),
+                Duration::from_secs(10),
+            )
             .expect("cat runs");
         assert_eq!(output.stdout, "hei");
         assert_eq!(output.exit_code, Some(0));
@@ -1115,7 +1191,12 @@ mod tests {
         );
         assert!(started.elapsed() < Duration::from_secs(5));
         assert_eq!(
-            SystemRunner.run(&sleeper, "", &AtomicBool::new(false), Duration::from_millis(200)),
+            SystemRunner.run(
+                &sleeper,
+                "",
+                &AtomicBool::new(false),
+                Duration::from_millis(200)
+            ),
             Err(RunError::TimedOut)
         );
         let missing = CommandSpec {
@@ -1123,8 +1204,111 @@ mod tests {
             ..spec
         };
         assert_eq!(
-            SystemRunner.run(&missing, "", &AtomicBool::new(false), Duration::from_secs(1)),
+            SystemRunner.run(
+                &missing,
+                "",
+                &AtomicBool::new(false),
+                Duration::from_secs(1)
+            ),
             Err(RunError::NotFound)
         );
+    }
+
+    /// The PATH the smoke runs codex with: the production one, unless the
+    /// node it resolves cannot even start (a Homebrew upgrade can leave the
+    /// login shell's node pointing at a removed dylib, which kills the CLI
+    /// before it answers). The smoke checks the invocation, so it falls back
+    /// to the first `node` on the built PATH that answers.
+    /// shortcut: production keeps the plain child PATH; fix the machine
+    /// (`brew reinstall node`) instead of teaching the app about broken nodes.
+    fn smoke_path(program: &Path) -> String {
+        let base = child_path(Some(program));
+        let working = base.split(':').find(|dir| {
+            Command::new(Path::new(dir).join("node"))
+                .arg("--version")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false)
+        });
+        match working {
+            Some(dir) => format!("{dir}:{base}"),
+            None => base,
+        }
+    }
+
+    /// A real run of the note call against the installed, logged-in CLIs:
+    /// discovery, the headless no-tools invocation, stdin, and the parsed
+    /// answer. Ignored by default (a real model call that needs the CLIs
+    /// logged in); run with `cargo test --lib -- --ignored --nocapture
+    /// smoke_real`.
+    #[test]
+    #[ignore = "calls the real claude and codex; run on demand"]
+    fn smoke_real_agent_cli_answers_from_a_short_transcript() {
+        let transcript = "Kari: We launch the student portal on March 3.\n\
+            Ola: The QR self-test still fails on Android.\n\
+            Kari: Ola fixes it before Friday; I will write the launch email.\n\
+            Ola: Agreed, the Android fix is mine.";
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "summary": {"type": "string"},
+                "decisions": {"type": "array", "items": {"type": "string"}},
+                "action_items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "task": {"type": "string"},
+                            "owner": {
+                                "type": "string",
+                                "description": "Empty string when no name is mentioned."
+                            }
+                        },
+                        "required": ["task", "owner"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["summary", "decisions", "action_items"],
+            "additionalProperties": false
+        });
+        let system = "You write a meeting note from a transcript. Answer with JSON only.";
+        for cli in [AgentCli::ClaudeCode, AgentCli::Codex] {
+            let Some(program) = discover(cli, &SystemDiscovery) else {
+                println!("=== {} not installed; skipped ===", cli.binary_name());
+                continue;
+            };
+            let started = Instant::now();
+            match complete(
+                &SystemRunner,
+                cli,
+                &program,
+                &smoke_path(&program),
+                "",
+                system,
+                transcript,
+                Some(&schema),
+                &AtomicBool::new(false),
+                Duration::from_secs(4 * 60),
+            ) {
+                Ok(answer) => {
+                    println!(
+                        "=== {} (at {}, {:.0}s):\n{answer}\n===",
+                        cli.binary_name(),
+                        program.display(),
+                        started.elapsed().as_secs_f32()
+                    );
+                    assert!(!answer.trim().is_empty());
+                    assert!(
+                        answer.contains("March 3") || answer.contains("QR"),
+                        "the answer is about the meeting"
+                    );
+                }
+                Err(error) => panic!("{} failed: {error:?}", cli.binary_name()),
+            }
+        }
     }
 }

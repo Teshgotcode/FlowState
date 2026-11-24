@@ -49,7 +49,9 @@ impl MeetingNoteProvider {
     pub fn is_cloud(self) -> bool {
         matches!(
             self,
-            MeetingNoteProvider::ClaudeCode | MeetingNoteProvider::Codex | MeetingNoteProvider::Idun
+            MeetingNoteProvider::ClaudeCode
+                | MeetingNoteProvider::Codex
+                | MeetingNoteProvider::Idun
         )
     }
 
@@ -148,7 +150,10 @@ pub(crate) fn chunk_target(engine: &NoteEngine, small: usize) -> usize {
 
 /// Whether one call sees the whole meeting even for a long one.
 pub(crate) fn reads_whole_meeting(engine: &NoteEngine) -> bool {
-    matches!(engine, NoteEngine::Cli { .. } | NoteEngine::Http { idun: true, .. })
+    matches!(
+        engine,
+        NoteEngine::Cli { .. } | NoteEngine::Http { idun: true, .. }
+    )
 }
 
 /// Per-request timeout for HTTP engines: IDUN's long calls need more than
@@ -302,10 +307,9 @@ async fn resolve_local(settings: &AppSettings, wanted: &str) -> Result<NoteAi, M
         .iter()
         .map(|(id, url)| local_provider(id, url))
         .collect();
-    if let Some(custom) = settings
-        .active_post_process_provider()
-        .filter(|p| p.api_format == PostProcessApiFormat::OpenAi && is_local_llm_endpoint(&p.base_url))
-    {
+    if let Some(custom) = settings.active_post_process_provider().filter(|p| {
+        p.api_format == PostProcessApiFormat::OpenAi && is_local_llm_endpoint(&p.base_url)
+    }) {
         if !candidates.iter().any(|c| c.base_url == custom.base_url) {
             candidates.push(custom.clone());
         }
@@ -436,9 +440,7 @@ pub(crate) async fn complete_json(
                     http_timeout(true),
                 )
             };
-            let busy = |error: &EngineError| {
-                matches!(error, EngineError::Unreachable(detail) if idun::is_rate_limited(detail))
-            };
+            let busy = |error: &EngineError| matches!(error, EngineError::Unreachable(detail) if idun::is_rate_limited(detail));
             match idun::serialized_with_backoff(call, busy, cancelled, idun::SECOND).await {
                 None => Err(EngineError::Cancelled),
                 Some(Err(error)) if busy(&error) => Err(EngineError::RateLimited),
@@ -452,8 +454,13 @@ pub(crate) async fn complete_json(
             model,
             runner,
         } => {
-            let (cli, program, path_env, model, runner) =
-                (*cli, program.clone(), path_env.clone(), model.clone(), Arc::clone(runner));
+            let (cli, program, path_env, model, runner) = (
+                *cli,
+                program.clone(),
+                path_env.clone(),
+                model.clone(),
+                Arc::clone(runner),
+            );
             let system = system.to_string();
             let cancelled = Arc::clone(cancelled);
             tauri::async_runtime::spawn_blocking(move || {
@@ -506,7 +513,9 @@ pub(crate) async fn complete_http(
         .ok_or(EngineError::Cancelled)?;
     match answer {
         Ok(Some(content)) => Ok(content),
-        Ok(None) => Err(EngineError::Failed("The model returned no content".to_string())),
+        Ok(None) => Err(EngineError::Failed(
+            "The model returned no content".to_string(),
+        )),
         Err(detail) => {
             // An endpoint that rejects the structured request outright
             // (400/422) is almost always one without structured-output
@@ -534,7 +543,9 @@ pub(crate) async fn complete_http(
                 .ok_or(EngineError::Cancelled)?;
             match answer {
                 Ok(Some(content)) => Ok(content),
-                Ok(None) => Err(EngineError::Failed("The model returned no content".to_string())),
+                Ok(None) => Err(EngineError::Failed(
+                    "The model returned no content".to_string(),
+                )),
                 Err(detail) => Err(EngineError::Unreachable(detail)),
             }
         }
@@ -611,7 +622,11 @@ mod tests {
             settings
                 .meeting_note_api_keys
                 .insert(idun::IDUN_PROVIDER_ID.to_string(), "key".to_string());
-            assert_eq!(gate(&settings), Err(MeetingNoteFailure::ConsentRequired), "{provider:?}");
+            assert_eq!(
+                gate(&settings),
+                Err(MeetingNoteFailure::ConsentRequired),
+                "{provider:?}"
+            );
             // Consent for another provider does not count.
             settings.meeting_note_consents = vec![MeetingNoteProvider::Local];
             assert_eq!(gate(&settings), Err(MeetingNoteFailure::ConsentRequired));
@@ -642,7 +657,10 @@ mod tests {
         settings
             .meeting_note_models
             .insert("claude_code".to_string(), " sonnet ".to_string());
-        assert_eq!(chosen_model(&settings, MeetingNoteProvider::ClaudeCode), "sonnet");
+        assert_eq!(
+            chosen_model(&settings, MeetingNoteProvider::ClaudeCode),
+            "sonnet"
+        );
         assert_eq!(chosen_model(&settings, MeetingNoteProvider::Codex), "");
     }
 
@@ -653,10 +671,22 @@ mod tests {
             "llama3.2:3b".to_string(),
             "qwen2.5:7b".to_string(),
         ];
-        assert_eq!(pick_local_model(&served, "qwen2.5:7b").as_deref(), Some("qwen2.5:7b"));
-        assert_eq!(pick_local_model(&served, "gone").as_deref(), Some("llama3.2:3b"));
-        assert_eq!(pick_local_model(&served, "").as_deref(), Some("llama3.2:3b"));
-        assert_eq!(pick_local_model(&["nomic-embed-text".to_string()], ""), None);
+        assert_eq!(
+            pick_local_model(&served, "qwen2.5:7b").as_deref(),
+            Some("qwen2.5:7b")
+        );
+        assert_eq!(
+            pick_local_model(&served, "gone").as_deref(),
+            Some("llama3.2:3b")
+        );
+        assert_eq!(
+            pick_local_model(&served, "").as_deref(),
+            Some("llama3.2:3b")
+        );
+        assert_eq!(
+            pick_local_model(&["nomic-embed-text".to_string()], ""),
+            None
+        );
     }
 
     #[test]

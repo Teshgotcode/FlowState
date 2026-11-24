@@ -269,7 +269,9 @@ fn phrase_at(
         }
         for (offset, spoken) in phrase.iter().enumerate().skip(1) {
             match next_word_after(tokens, last_token) {
-                Some((index, true)) if words[at + offset].0 == index && words[at + offset].1 == *spoken => {
+                Some((index, true))
+                    if words[at + offset].0 == index && words[at + offset].1 == *spoken =>
+                {
                     last_token = index;
                 }
                 _ => continue 'phrases,
@@ -318,7 +320,8 @@ fn apply_quote_commands(text: &str, quotes: &QuoteCommands) -> String {
         let mut close = None;
         let mut probe = at + open_len + 1;
         while probe < words.len() {
-            if let Some((close_len, close_last)) = phrase_at(&tokens, &words, probe, quotes.closers) {
+            if let Some((close_len, close_last)) = phrase_at(&tokens, &words, probe, quotes.closers)
+            {
                 close = Some((probe, close_len, close_last));
                 break;
             }
@@ -572,7 +575,6 @@ fn apply_punctuation_commands(
     commands: &'static [VoiceCommand],
     mention_words: &'static [&'static str],
 ) -> String {
-
     let tokens = tokenize(text);
     let words: Vec<(usize, String)> = tokens
         .iter()
@@ -860,7 +862,10 @@ mod tests {
             no("Dette sitatet er fra boka og sitat er et fint ord"),
             "Dette sitatet er fra boka og sitat er et fint ord"
         );
-        assert_eq!(no("Jeg fant et sitat fra Ibsen"), "Jeg fant et sitat fra Ibsen");
+        assert_eq!(
+            no("Jeg fant et sitat fra Ibsen"),
+            "Jeg fant et sitat fra Ibsen"
+        );
         assert_eq!(
             en("Can you send me a quote for the job"),
             "Can you send me a quote for the job"
@@ -881,7 +886,10 @@ mod tests {
             "these so called quote unquote experts"
         );
         // A closer with nothing open is just words.
-        assert_eq!(no("Det var slutt sitat for i dag"), "Det var slutt sitat for i dag");
+        assert_eq!(
+            no("Det var slutt sitat for i dag"),
+            "Det var slutt sitat for i dag"
+        );
         // Compounds never match.
         assert_eq!(
             no("sitat-ordet og slutt sitat"),

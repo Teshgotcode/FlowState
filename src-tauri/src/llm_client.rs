@@ -227,8 +227,7 @@ fn build_headers(provider: &PostProcessProvider, api_key: &str) -> Result<Header
 /// to another host or drop them to cleartext.
 fn redirect_allowed(original: &reqwest::Url, next: &reqwest::Url) -> bool {
     original.host() == next.host()
-        && (next.scheme() == "https"
-            || (next.scheme() == "http" && is_local_or_lan_host(next)))
+        && (next.scheme() == "https" || (next.scheme() == "http" && is_local_or_lan_host(next)))
 }
 
 /// Create an HTTP client with provider-specific headers
@@ -266,8 +265,7 @@ fn create_client(provider: &PostProcessProvider, api_key: &str) -> Result<reqwes
 /// the API key and every transcript stay off the open internet in cleartext.
 /// Local model servers (Ollama, LM Studio) keep working.
 pub fn validate_provider_base_url(base_url: &str) -> Result<(), String> {
-    let url = reqwest::Url::parse(base_url.trim())
-        .map_err(|e| format!("Invalid base URL: {e}"))?;
+    let url = reqwest::Url::parse(base_url.trim()).map_err(|e| format!("Invalid base URL: {e}"))?;
     match url.scheme() {
         "https" => Ok(()),
         "http" => {
@@ -863,9 +861,7 @@ mod tests {
     fn redirects_stay_on_the_configured_host_and_scheme() {
         let openai = "https://api.openai.com/v1";
         let original = reqwest::Url::parse(openai).unwrap();
-        let follows = |next: &str| {
-            redirect_allowed(&original, &reqwest::Url::parse(next).unwrap())
-        };
+        let follows = |next: &str| redirect_allowed(&original, &reqwest::Url::parse(next).unwrap());
         assert!(follows("https://api.openai.com/v2"));
         assert!(!follows("https://evil.com/v1"), "another host");
         assert!(
@@ -880,9 +876,8 @@ mod tests {
         // Plain http keeps working for local model servers, the same
         // exception the base URL rule makes.
         let local = reqwest::Url::parse("http://localhost:11434/v1").unwrap();
-        let local_follows = |next: &str| {
-            redirect_allowed(&local, &reqwest::Url::parse(next).unwrap())
-        };
+        let local_follows =
+            |next: &str| redirect_allowed(&local, &reqwest::Url::parse(next).unwrap());
         assert!(local_follows("http://localhost:11435/v1"));
         assert!(local_follows("https://localhost:11434/v1"));
         assert!(
@@ -1184,10 +1179,8 @@ mod tests {
     fn anthropic_schema_system_prompt_is_none_without_input() {
         assert!(anthropic_schema_system_prompt(None, None).is_none());
         // A schema alone still produces a system prompt.
-        let system = anthropic_schema_system_prompt(
-            None,
-            Some(serde_json::json!({"type": "object"})),
-        );
+        let system =
+            anthropic_schema_system_prompt(None, Some(serde_json::json!({"type": "object"})));
         assert!(system.is_some());
     }
 

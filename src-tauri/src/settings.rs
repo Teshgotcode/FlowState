@@ -1476,10 +1476,7 @@ fn settings_lock() -> &'static std::sync::Mutex<()> {
 /// `write_settings`, or `update_settings` (deadlock), and must not emit an
 /// event whose handler reads settings synchronously. Do that work after
 /// this returns, using the returned `AppSettings`.
-pub fn update_settings(
-    app: &AppHandle,
-    update: impl FnOnce(&mut AppSettings),
-) -> AppSettings {
+pub fn update_settings(app: &AppHandle, update: impl FnOnce(&mut AppSettings)) -> AppSettings {
     let _guard = settings_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());

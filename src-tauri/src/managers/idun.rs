@@ -89,7 +89,14 @@ fn heuristic_score(model: &str) -> i32 {
         }
     }
     // Larger parameter counts write better notes.
-    for (needle, points) in [("405b", 9), ("235b", 8), ("120b", 7), ("70b", 6), ("32b", 4), ("8b", 1)] {
+    for (needle, points) in [
+        ("405b", 9),
+        ("235b", 8),
+        ("120b", 7),
+        ("70b", 6),
+        ("32b", 4),
+        ("8b", 1),
+    ] {
         if lower.contains(needle) {
             score += points;
             break;
@@ -100,7 +107,15 @@ fn heuristic_score(model: &str) -> i32 {
 
 fn is_excluded(model: &str, ranking: &Ranking) -> bool {
     let lower = model.to_lowercase();
-    let built_in = ["embed", "whisper", "rerank", "tts", "guard", "moderation", "clip"];
+    let built_in = [
+        "embed",
+        "whisper",
+        "rerank",
+        "tts",
+        "guard",
+        "moderation",
+        "clip",
+    ];
     built_in.iter().any(|needle| lower.contains(needle))
         || ranking
             .exclude
@@ -238,10 +253,9 @@ where
         if cancelled.load(Ordering::Relaxed) {
             return None;
         }
-        let result = crate::actions::complete_unless_cancelled(call(), || {
-            cancelled.load(Ordering::Relaxed)
-        })
-        .await?;
+        let result =
+            crate::actions::complete_unless_cancelled(call(), || cancelled.load(Ordering::Relaxed))
+                .await?;
         match result {
             Err(error) if is_busy(&error) && attempt < BACKOFF_SECS.len() => {
                 let wait = unit * BACKOFF_SECS[attempt] as u32;
@@ -284,7 +298,10 @@ mod tests {
     #[test]
     fn listed_models_come_first_in_file_order_and_the_first_is_recommended() {
         let ranking = Ranking {
-            recommended: ids(&["Inferact/GLM-5.3-NVFP4", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]),
+            recommended: ids(&[
+                "Inferact/GLM-5.3-NVFP4",
+                "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+            ]),
             exclude: vec![],
         };
         let available = ids(&[
@@ -303,7 +320,10 @@ mod tests {
                 "meta-llama/Llama-3.3-70B-Instruct",
             ])
         );
-        assert_eq!(ranked.recommended.as_deref(), Some("Inferact/GLM-5.3-NVFP4"));
+        assert_eq!(
+            ranked.recommended.as_deref(),
+            Some("Inferact/GLM-5.3-NVFP4")
+        );
     }
 
     #[test]
@@ -338,7 +358,10 @@ mod tests {
             },
         };
         std::fs::write(&cache, serde_json::to_string(&cached).unwrap()).unwrap();
-        assert_eq!(fresh_cache(&cache, 1_000 + 60).unwrap().recommended, ids(&["a/B"]));
+        assert_eq!(
+            fresh_cache(&cache, 1_000 + 60).unwrap().recommended,
+            ids(&["a/B"])
+        );
         assert!(fresh_cache(&cache, 1_000 + RANKING_MAX_AGE_SECS + 1).is_none());
         assert!(fresh_cache(&dir.path().join("missing.json"), 0).is_none());
     }
@@ -352,7 +375,8 @@ mod tests {
                 let n = counter.fetch_add(1, Ordering::SeqCst);
                 async move {
                     if n < 2 {
-                        Err("API request failed with status 429 Too Many Requests: busy".to_string())
+                        Err("API request failed with status 429 Too Many Requests: busy"
+                            .to_string())
                     } else {
                         Ok("note")
                     }
@@ -433,7 +457,10 @@ mod tests {
         for task in tasks {
             task.await.unwrap();
         }
-        assert!(!overlapped.load(Ordering::SeqCst), "IDUN calls ran in parallel");
+        assert!(
+            !overlapped.load(Ordering::SeqCst),
+            "IDUN calls ran in parallel"
+        );
     }
 
     #[tokio::test]
