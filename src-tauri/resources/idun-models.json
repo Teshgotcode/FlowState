@@ -1,14 +1,25 @@
 {
   "version": 1,
-  "updated": "2026-11-22",
+  "updated": "2026-11-25",
   "about": "Which NTNU IDUN model FlowState recommends for meeting notes, best first. The app fetches this file from the main branch at most once a day and falls back to its shipped copy. A model IDUN no longer serves is skipped; models not listed follow, ordered by a size and family heuristic. Substrings in exclude are never offered.",
   "recommended": [
     "Inferact/GLM-5.3-NVFP4",
     "deepseek-ai/DeepSeek-V4.1-Flash-1017",
     "zai-org/GLM-5.3-Flash",
+    "moonshotai/Kimi-K2.6",
+    "mistralai/Mistral-Medium-3.5-128B",
     "openai/gpt-oss-120b",
-    "Qwen/Qwen3-235B-A22B-Instruct-2507",
-    "meta-llama/Llama-3.3-70B-Instruct"
+    "Qwen/Qwen3.8-27B-FP8"
   ],
-  "exclude": ["embed", "whisper", "rerank", "tts", "guard", "vision", "ocr"]
+  "exclude": [
+    "embed",
+    "whisper",
+    "rerank",
+    "tts",
+    "guard",
+    "vision",
+    "ocr",
+    "clef",
+    "-instant"
+  ]
 }

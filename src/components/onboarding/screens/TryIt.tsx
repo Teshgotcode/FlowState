@@ -119,14 +119,21 @@ const TryWave: React.FC<{
 
   useEffect(() => {
     let off: (() => void) | undefined;
+    let gone = false;
     listen<number[]>("mic-level", (event) => {
       target.current = levelFromBuckets(event.payload ?? []);
     })
       .then((unlisten) => {
-        off = unlisten;
+        // Unmounted before listen resolved: drop the listener now, or the
+        // backend keeps broadcasting mic levels to this window for good.
+        if (gone) unlisten();
+        else off = unlisten;
       })
       .catch(() => {});
-    return () => off?.();
+    return () => {
+      gone = true;
+      off?.();
+    };
   }, []);
 
   // One rAF loop while listening: smooth the level and publish it as a CSS

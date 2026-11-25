@@ -247,7 +247,12 @@ where
     Fut: Future<Output = Result<T, E>>,
     B: Fn(&E) -> bool,
 {
-    let _turn = call_lock().lock().await;
+    // A run queued behind another one must still be cancellable: waiting for
+    // the lock can last as long as the run in front (minutes).
+    let _turn = crate::actions::complete_unless_cancelled(call_lock().lock(), || {
+        cancelled.load(Ordering::Relaxed)
+    })
+    .await?;
     let mut attempt = 0usize;
     loop {
         if cancelled.load(Ordering::Relaxed) {
@@ -461,6 +466,28 @@ mod tests {
             !overlapped.load(Ordering::SeqCst),
             "IDUN calls ran in parallel"
         );
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_queued_behind_another_call_stops_the_wait() {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let held = call_lock().lock().await;
+        let flag = Arc::clone(&cancelled);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        let result: Option<Result<(), String>> = serialized_with_backoff(
+            || async { Ok(()) },
+            |detail: &String| is_rate_limited(detail),
+            &cancelled,
+            Duration::from_millis(1),
+        )
+        .await;
+        drop(held);
+        assert!(result.is_none());
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[tokio::test]

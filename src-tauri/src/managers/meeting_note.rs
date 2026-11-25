@@ -1799,4 +1799,63 @@ mod tests {
         let note: MeetingNote = serde_json::from_str(old).expect("an older note parses");
         assert_eq!(note.provider, None);
     }
+    /// A real note over NTNU IDUN through the app's own path: list the
+    /// models, take the recommended one, write a note from a short
+    /// transcript. Needs `IDUN_API_KEY` in the environment and a network
+    /// that reaches IDUN. Run with `cargo test --lib -- --ignored
+    /// --nocapture smoke_real_idun`.
+    #[test]
+    #[ignore = "calls the real NTNU IDUN service; run on demand"]
+    fn smoke_real_idun_writes_a_note_with_the_recommended_model() {
+        use crate::managers::idun;
+        let api_key = std::env::var("IDUN_API_KEY").expect("IDUN_API_KEY is set");
+        let transcript = "Kari: We launch the student portal on March 3.\n\
+            Ola: The QR self-test still fails on Android.\n\
+            Kari: Ola fixes it before Friday; I will write the launch email.\n\
+            Ola: Agreed, the Android fix is mine.";
+        tauri::async_runtime::block_on(async {
+            let listed = Instant::now();
+            let models = note_ai::idun_models(&api_key, None)
+                .await
+                .expect("IDUN lists its models");
+            let model = models.recommended.clone().expect("a recommended model");
+            println!(
+                "models ({:.1}s): {:?}\nrecommended: {model}",
+                listed.elapsed().as_secs_f32(),
+                models.models
+            );
+            let ai = NoteAi {
+                provider: note_ai::MeetingNoteProvider::Idun,
+                model: model.clone(),
+                engine: NoteEngine::Http {
+                    llm: NoteLlm {
+                        provider: idun::provider(),
+                        model,
+                        api_key,
+                        disable_reasoning: false,
+                    },
+                    idun: true,
+                },
+            };
+            let started = Instant::now();
+            let fields = generate_note_fields(
+                &ai,
+                &[transcript.to_string()],
+                "",
+                false,
+                &Arc::new(AtomicBool::new(false)),
+            )
+            .await
+            .expect("IDUN wrote a note");
+            println!(
+                "note in {:.1}s: {fields:#?}",
+                started.elapsed().as_secs_f32()
+            );
+            assert!(!fields.summary.trim().is_empty());
+            assert!(
+                fields.summary.contains("March") || fields.summary.contains("portal"),
+                "the note is about the meeting"
+            );
+        });
+    }
 }
