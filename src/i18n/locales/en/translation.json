@@ -1361,6 +1361,10 @@
   },
   "footer": {
     "checkingUpdates": "Checking for updates...",
+    "updatePromptTitle": "Update available",
+    "updatePromptMessage": "Hi, there is an update. FlowState {{version}} is ready to install.",
+    "updatePromptUpdate": "Update",
+    "updatePromptCancel": "Cancel",
     "updateAvailableShort": "Update available",
     "upToDate": "Up to date",
     "updateCheckingDisabled": "Update Checking Disabled",

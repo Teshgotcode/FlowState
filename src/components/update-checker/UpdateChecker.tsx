@@ -24,6 +24,9 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({ className = "" }) => {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [isInstalling, setIsInstalling] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(0);
+  const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
+  const [newVersion, setNewVersion] = useState("");
+  const dismissedVersionRef = useRef<string | null>(null);
   const [showUpToDate, setShowUpToDate] = useState(false);
   const [showPortableUpdateDialog, setShowPortableUpdateDialog] =
     useState(false);
@@ -91,6 +94,10 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({ className = "" }) => {
       if (update) {
         setUpdateAvailable(true);
         setShowUpToDate(false);
+        setNewVersion(update.version);
+        if (dismissedVersionRef.current !== update.version) {
+          setShowUpdatePrompt(true);
+        }
         // Portable installs can't self-update in place — the manual dialog links
         // straight at the matching installer from this manifest instead.
         setPortableInstallerUrl(
@@ -210,8 +217,42 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({ className = "" }) => {
   // the releases index, so the dialog has to say "browse" rather than "download".
   const hasDirectInstaller = portableInstallerUrl !== PORTABLE_RELEASES_URL;
 
+  const dismissUpdatePrompt = () => {
+    dismissedVersionRef.current = newVersion;
+    setShowUpdatePrompt(false);
+  };
+
   return (
     <>
+      {showUpdatePrompt && !isInstalling && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="bg-background border border-line rounded-lg p-6 max-w-md w-full mx-4 space-y-4">
+            <h2 className="text-base font-semibold">
+              {t("footer.updatePromptTitle")}
+            </h2>
+            <p className="text-sm text-ink-2">
+              {t("footer.updatePromptMessage", { version: newVersion })}
+            </p>
+            <div className="flex gap-2 justify-end">
+              <button
+                className="px-3 py-1.5 text-sm rounded border border-line hover:bg-wash transition-colors"
+                onClick={dismissUpdatePrompt}
+              >
+                {t("footer.updatePromptCancel")}
+              </button>
+              <button
+                className="px-3 py-1.5 text-sm rounded bg-background-ui text-on-accent hover:bg-background-ui/90 transition-colors"
+                onClick={() => {
+                  setShowUpdatePrompt(false);
+                  installUpdate();
+                }}
+              >
+                {t("footer.updatePromptUpdate")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {showPortableUpdateDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
           <div className="bg-background border border-line rounded-lg p-6 max-w-md w-full mx-4 space-y-4">

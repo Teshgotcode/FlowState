@@ -1361,6 +1361,10 @@
   },
   "footer": {
     "checkingUpdates": "Ser etter oppdateringer...",
+    "updatePromptTitle": "Oppdatering tilgjengelig",
+    "updatePromptMessage": "Hei, det er en oppdatering. FlowState {{version}} er klar til å installeres.",
+    "updatePromptUpdate": "Oppdater",
+    "updatePromptCancel": "Avbryt",
     "updateAvailableShort": "Oppdatering tilgjengelig",
     "upToDate": "Du har siste versjon",
     "updateCheckingDisabled": "Oppdateringssjekk er slått av",
