@@ -1,100 +1,103 @@
+<p align="center">
+  <img src="docs/banner.svg" alt="FlowState: dictation that never leaves your machine" width="100%">
+</p>
+
 # FlowState
 
-Diktering som aldri forlater maskinen.
+Dictation that never leaves your machine.
 
-Trykk en tast, snakk, få teksten der markøren sto. Gratis, åpen kildekode, og alt skjer på maskinen din.
+Press a key, speak, and the text appears where your cursor was. Free, open source, and everything happens on your own machine.
 
-Laget for Entreprenørskolen ved NTNU. FlowState funker for alle som vil diktere på norsk uten å sende lyden til noens server. Appen er en fork av [Handy](https://github.com/cjpais/Handy) av CJ Pais, med norske standarder.
+Built for the Entrepreneurship School at NTNU. FlowState works for anyone who wants to dictate in Norwegian without sending audio to someone else's server. The app is a fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, with Norwegian defaults.
 
-## Hvorfor denne i stedet for skytjenestene?
+## Why this instead of the cloud services?
 
-Vi reverse-engineernet Wispr Flow 1.6.1174 for å være sikre på forskjellen. Appen deres koder lyden din til Opus lokalt og strømmer den til `api.wisprflow.ai` for transkripsjon, og de har tre analysestacker innebygd: Sentry, PostHog og Amplitude.
+We reverse-engineered Wispr Flow 1.6.1174 to be sure of the difference. Their app encodes your audio to Opus locally and streams it to `api.wisprflow.ai` for transcription, and it ships with three analytics stacks built in: Sentry, PostHog and Amplitude.
 
-FlowState sender ingenting om deg.
+FlowState sends nothing about you.
 
-- Lyd, tekst og metadata blir aldri sendt noe sted. Ingen konto, ingen telemetri, ingen krasjrapporter.
-- Den eneste utgående forespørselen er oppdateringssjekken: appen spør GitHub om det finnes en nyere versjon. Den sender ingen identifikator, ingen lyd og ingen tekst — og kan slås helt av i Innstillinger.
-- Historikken ligger i en lokal database på maskinen din, og kan slås helt av.
-- Modellen lastes ned én gang fra Hugging Face, deretter funker alt uten nett.
+- Audio, text and metadata are never sent anywhere. No account, no telemetry, no crash reports.
+- The only outgoing request is the update check: the app asks GitHub whether a newer version exists. It sends no identifier, no audio and no text, and it can be turned off completely in Settings.
+- History lives in a local database on your machine, and can be turned off completely.
+- The model is downloaded once from Hugging Face, and after that everything works offline.
 
-## Norsk ut av boksen
+## Norwegian out of the box
 
-- Norsk grensesnitt (bokmål) følger med, engelsk finnes også.
-- Bokmål og nynorsk støttes av modellene, med automatisk språkdeteksjon.
-- Ordboken starter tom. Legg til egne ord i innstillingene, så staver modellen navn og fagtermer riktig.
+- A Norwegian (Bokmål) interface ships with the app, and English is available too.
+- The models support Bokmål and Nynorsk, with automatic language detection.
+- The dictionary starts empty. Add your own words in Settings and the model will spell names and technical terms correctly.
 
-## Modeller
+## Models
 
-Forvalget er `whisper-large-v3-turbo` (0,89 GB). Den fikk 6,1 % feil på norsk og 1,0 % på engelsk i vår egen test, og bruker rundt ett sekund på fem sekunder tale. Vil du ha raskere engelsk, velg Parakeet. Metoden og alle tallene ligger i [docs/model-benchmark.md](docs/model-benchmark.md).
+The default is `whisper-large-v3-turbo` (0.89 GB). It scored 6.1% errors on Norwegian and 1.0% on English in our own test, and takes about one second for five seconds of speech. If you want faster English, pick Parakeet. The method and all the numbers are in [docs/model-benchmark.md](docs/model-benchmark.md).
 
-## Slik funker det
+## How it works
 
-1. Trykk snarveien (forvalg: hold + slipp), og snakk
-2. VAD (Silero) filtrerer stillheten, Whisper eller Parakeet V3 gjør lyden om til tekst, lokalt
-3. Teksten limes inn i appen du var i
+1. Press the shortcut (default: hold and release) and speak
+2. VAD (Silero) filters out the silence, and Whisper or Parakeet V3 turns the audio into text, locally
+3. The text is pasted into the app you were in
 
-Vil du ha mer enn rå tekst? Etterbehandling kan kjøre en lokal språkmodell over det du sa: «Rydd notatet» fikser tegnsetting og fyllord, «Møtepunkter» lager sammendrag og tiltaksliste fra en gruppetime. På Mac med Apple Silicon brukes Apple Intelligence direkte på maskinen. På Windows setter du opp [Ollama](https://ollama.com) en gang, så peker FlowState på `localhost:11434`. Skytjenester kan slås på manuelt om du vil, men de er aldri på som standard.
+Want more than raw text? Post-processing can run a local language model over what you said: "Clean up the note" fixes punctuation and filler words, "Action items" produces a summary and a task list from a group session. On Macs with Apple Silicon, Apple Intelligence runs directly on the machine. On Windows you set up [Ollama](https://ollama.com) once, then point FlowState at `localhost:11434`. Cloud services can be switched on manually if you want them, but they are never on by default.
 
-## CLI: møtenotatene inn i Claude og ChatGPT
+## CLI: meeting notes into Claude and ChatGPT
 
-Wispr lar notatene dine brukes i Claude og ChatGPT, via skyen sin. FlowState gir deg det samme uten sky: fire lesekommandoer i samme binær som appen, som leser FlowStates egne data.
+Wispr lets you use your notes in Claude and ChatGPT, through their cloud. FlowState gives you the same without a cloud: four read commands in the same binary as the app, which read FlowState's own data.
 
-Hvorfor CLI og ikke MCP: hvert MCP-verktøyskjema sendes i hver eneste forespørsel, mens en kommando koster nesten ingenting. Anthropic målte en arbeidsflyt til 150 000 tokens via verktøyskjema mot 2 000 for samme jobb med kodebasert kall.
+Why a CLI and not MCP: every MCP tool schema is sent in every single request, while a command costs almost nothing. Anthropic measured one workflow at 150,000 tokens via tool schemas against 2,000 for the same job with code-based calls.
 
 ```bash
-flowstate meetings --limit 20            # møter, nyeste først
-flowstate meeting 42                     # ett møte med transkripsjon og notat
-flowstate transcript 42                  # ren transkripsjon, møte eller diktering
-flowstate search "regnskap" --limit 20   # søk i titler og tekster
+flowstate meetings --limit 20            # meetings, newest first
+flowstate meeting 42                     # one meeting with transcript and notes
+flowstate transcript 42                  # plain transcript, meeting or dictation
+flowstate search "accounting" --limit 20 # search titles and texts
 ```
 
-`--json` på alle fire gir maskinlesbar output. Kommandoene ligger i den installerte appen:
+`--json` on all four gives machine-readable output. The commands live in the installed app:
 
 ```bash
 ~/Applications/FlowState.app/Contents/MacOS/flowstate meetings --json
 ```
 
-**Koble til Claude eller ChatGPT:** åpne **Innstillinger → Integreringer** og trykk «Kopier til Claude». Blokken du får er ferdig å lime inn, med riktig sti på din maskin:
+**Connect to Claude or ChatGPT:** open **Settings → Integrations** and press "Copy to Claude". The block you get is ready to paste, with the right path for your machine:
 
 ```
-Jeg bruker FlowState lokalt. Du kan lese møtene mine med disse kommandoene:
-  <binærsti> meetings --limit 20 --json
-  <binærsti> meeting <id> --json
-  <binærsti> transcript <id> --json
-  <binærsti> search "<ord>" --json
-Bruk dem når jeg spør om møtene mine. Alt er lokalt.
+I use FlowState locally. You can read my meetings with these commands:
+  <binary path> meetings --limit 20 --json
+  <binary path> meeting <id> --json
+  <binary path> transcript <id> --json
+  <binary path> search "<word>" --json
+Use them when I ask about my meetings. Everything is local.
 ```
 
-Databasen åpnes skrivebeskyttet (`SQLITE_OPEN_READ_ONLY`), og det finnes ingen skrivekommandoer. CLI-et kan ikke endre historikken. Mer i [docs/cli.md](docs/cli.md).
+The database is opened read-only (`SQLITE_OPEN_READ_ONLY`), and there are no write commands. The CLI cannot change your history. More in [docs/cli.md](docs/cli.md).
 
+## Requirements
 
-## Krav
+- macOS 14+ (Apple Silicon recommended) or Windows
+- First launch downloads a model (0.5–1.5 GB) from Hugging Face. After that everything works offline.
 
-- macOS 14+ (Apple Silicon anbefalt) eller Windows
-- Første oppstart laster ned en modell (0,5–1,5 GB) fra Hugging Face. Deretter går alt uten nett.
-
-## Bygg fra kildekode
+## Build from source
 
 ```bash
 bun install
-bun run tauri dev     # utviklingskjøring
+bun run tauri dev     # development run
 bun run tauri build   # DMG/MSI
 ```
 
-Du trenger [Bun](https://bun.sh), Rust (nyeste stable) og CMake.
+You need [Bun](https://bun.sh), Rust (latest stable) and CMake.
 
-## Veikart
+## Roadmap
 
-- **v1.0** Rebrand, norsk i18n, ES-ordliste, lokal LLM som standardvalg, oppdateringsvarsel på som standard
-- **v1.1** Møtemodus: langopptak av gruppetime, transkriptvindu, punkter og tiltak via lokal modell
-- **v1.2** Eksport til contac (MCP) for kontaktloggen i ES
+- **v1.0** Rebrand, Norwegian i18n, ES word list, local LLM as the default choice, update notification on by default
+- **v1.1** Meeting mode: long recordings of group sessions, transcript window, points and action items via a local model
+- **v1.2** Export to contac (MCP) for the contact log in ES
 
-## Ære der æren hører hjemme
+## Credits
 
-FlowState fantes ikke uten [Handy](https://github.com/cjpais/Handy) (MIT) av CJ Pais og fellesskapet rundt den, og ikke uten transcribe-cpp, ggml og Whisper. Handy er under feature freeze oppstrøms, så ES-tilpasningene lever her i fork-en. Oppstrøms fikser haler vi inn jevnlig.
+FlowState would not exist without [Handy](https://github.com/cjpais/Handy) (MIT) by CJ Pais and the community around it, nor without transcribe-cpp, ggml and Whisper. Handy is under feature freeze upstream, so the ES adaptations live here in the fork. We pull in upstream fixes regularly.
 
-Møteopptak med systemlyd (maskinens egen lyd, f.eks. Zoom-møtets andre ende) følger oppsettet til [anarlog](https://github.com/milirsch/anarlog) (MIT): en CoreAudio-prosesstap i et privat aggregat, lest via [cidre](https://github.com/yury/cidre) (MIT). Ingen virtuell lyddriver, ingen sidecar-prosess, ingen tillatelsesdialog — se `NOTICE` og `research/2026-10-27-systemlyd-tcc.md`.
+Meeting recording with system audio (the machine's own sound, e.g. the other end of a Zoom call) follows the setup of [anarlog](https://github.com/milirsch/anarlog) (MIT): a CoreAudio process tap in a private aggregate device, read via [cidre](https://github.com/yury/cidre) (MIT). No virtual audio driver, no sidecar process, no permission dialog. See `NOTICE` and `research/2026-10-27-systemlyd-tcc.md`.
 
-## Lisens
+## License
 
-MIT, samme som oppstrøms. Se `LICENSE`.
+MIT, same as upstream. See `LICENSE`.

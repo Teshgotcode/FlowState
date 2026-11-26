@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="FlowState: dictation that never leaves your machine">
+  <rect width="1280" height="320" rx="28" fill="#16192b"/>
+  <g transform="translate(96,70) scale(7)" fill="#b9c8fa">
+    <rect x="4.6" y="6.8" width="5.6" height="12.4" rx="2.8"/>
+    <rect x="14" y="11.6" width="5.6" height="7.6" rx="2.8"/>
+  </g>
+  <text x="300" y="168" font-family="-apple-system, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="104" font-weight="700" letter-spacing="-2" fill="#b9c8fa">flow<tspan fill="#f3f5ff">state</tspan><tspan fill="#b9c8fa">.</tspan></text>
+  <text x="304" y="228" font-family="-apple-system, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="34" fill="#b9c8fa" opacity="0.8">Dictation that never leaves your machine.</text>
+</svg>
