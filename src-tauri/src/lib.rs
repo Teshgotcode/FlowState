@@ -998,7 +998,10 @@ pub fn run(cli_args: CliArgs) {
     // The headless path must run as its own instance (see the single-instance
     // note below), not forward to an already-running app.
     let headless_mode =
-        cli_args.transcribe_file.is_some() || cli_args.list_devices || cli_args.list_models;
+        cli_args.transcribe_file.is_some()
+            || cli_args.transcribe_meeting.is_some()
+            || cli_args.list_devices
+            || cli_args.list_models;
 
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
@@ -1135,7 +1138,13 @@ pub fn run(cli_args: CliArgs) {
                 let handle = app_handle.clone();
                 let args = cli_args.clone();
                 std::thread::spawn(move || {
-                    let code = run_headless_guarded(|| run_headless_transcription(&handle, &args));
+                    let code = run_headless_guarded(|| {
+                        if args.transcribe_meeting.is_some() {
+                            managers::meeting_selftest::run(&handle, &args)
+                        } else {
+                            run_headless_transcription(&handle, &args)
+                        }
+                    });
                     // Drop the loaded engine before exit so its transcription
                     // worker is told to shut down cleanly.
                     if let Some(tm) = handle.try_state::<Arc<TranscriptionManager>>() {

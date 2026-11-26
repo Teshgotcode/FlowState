@@ -10,6 +10,7 @@ pub mod meeting_ask;
 pub mod meeting_echo;
 pub mod meeting_note;
 pub mod meeting_refine;
+pub mod meeting_selftest;
 pub mod model;
 pub mod model_capabilities;
 pub mod note_ai;

@@ -598,7 +598,7 @@ impl TranscriptionJobManager {
 /// says whether the mic had timed segments before the echo check: one
 /// whose segments were all echo is not J1, and its text is not kept. The
 /// text stays unlabeled: the refine pass and search read it as plain words.
-fn merge_transcripts(
+pub(crate) fn merge_transcripts(
     mic_segments: Vec<TranscriptSegment>,
     mut system_segments: Vec<TranscriptSegment>,
     mic_timed: bool,

@@ -70,6 +70,17 @@ pub struct CliArgs {
     #[arg(short = 'f', long, value_name = "WAV")]
     pub transcribe_file: Option<PathBuf>,
 
+    /// Run a recorded meeting's mic WAV (16 kHz mono) through the job's
+    /// real pipeline (speech map, transcription, echo removal, You/Them
+    /// merge) with --system-wav as the system track, print a JSON report and
+    /// exit. A dev diagnostic for tuning on synthetic or exported calls.
+    #[arg(long, value_name = "WAV", requires = "system_wav")]
+    pub transcribe_meeting: Option<PathBuf>,
+
+    /// The system-audio track for --transcribe-meeting (16 kHz mono).
+    #[arg(long, value_name = "WAV")]
+    pub system_wav: Option<PathBuf>,
+
     /// Model id to load for --transcribe-file (default: the selected model).
     #[arg(long)]
     pub model: Option<String>,

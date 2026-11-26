@@ -62,6 +62,9 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({ className = "" }) => {
     }
 
     checkForUpdates();
+    // Long-running sessions: re-check every 6 hours so a new release shows up
+    // without a restart.
+    const recheck = setInterval(checkForUpdates, 6 * 60 * 60 * 1000);
 
     // Listen for update check events
     const updateUnlisten = listen("check-for-updates", () => {
@@ -72,6 +75,7 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({ className = "" }) => {
       if (upToDateTimeoutRef.current) {
         clearTimeout(upToDateTimeoutRef.current);
       }
+      clearInterval(recheck);
       updateUnlisten.then((fn) => fn());
     };
   }, [settingsLoaded, updateChecksEnabled]);
